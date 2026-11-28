@@ -2890,7 +2890,7 @@ function applyWebBranding(data) {
       } else {
           if (splashButtonText) splashButtonText.textContent = 'Mulai Isi Buku Tamu';
           if (splashButtonIcon) splashButtonIcon.className = 'fas fa-tools text-xs';
-          splashBtn.className = 'mt-6 bg-blue-800 hover:bg-blue-700 text-white px-5 py-3.5 rounded-full font-bold shadow-xl shadow-blue-600/30 transition-all flex items-center justify-center gap-2 mx-auto w-full sm:w-auto anim';
+          splashBtn.className = 'mt-6 bg-blue-800 hover:bg-blue-700 text-white px-5 py-3.5 rounded-full font-bold shadow-xl shadow-blue-600/30 transition-all flex items-center justify-center gap-2 mx-auto w-full sm:w-auto animate-pulse';
       }
   }
 
