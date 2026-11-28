@@ -2888,7 +2888,7 @@ function applyWebBranding(data) {
           if (splashButtonIcon) splashButtonIcon.className = 'fas fa-tools text-xs';
           splashBtn.className = 'mt-6 bg-rose-800 hover:bg-rose-700 text-white px-1 py-3.5 rounded-full font-bold shadow-xl shadow-rose-600/30 transition-all flex items-center justify-center gap-2 mx-auto w-full sm:w-auto animate-pulse';
       } else {
-          if (splashButtonText) splashButtonText.textContent = safeText(activeSettings.Splash_Button_Text, 'Mulai Isi Buku Tamu');
+          if (splashButtonText) splashButtonText.textContent = 'Mulai Isi Buku Tamu';
           if (splashButtonIcon) splashButtonIcon.className = 'fas fa-tools text-xs';
           splashBtn.className = 'mt-6 bg-blue-800 hover:bg-blue-700 text-white px-5 py-3.5 rounded-full font-bold shadow-xl shadow-blue-600/30 transition-all flex items-center justify-center gap-2 mx-auto w-full sm:w-auto anim';
       }
