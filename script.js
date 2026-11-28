@@ -2886,11 +2886,11 @@ function applyWebBranding(data) {
       if (isClosed) {
           if (splashButtonText) splashButtonText.textContent = 'Masuk Mode Perbaikan/Update';
           if (splashButtonIcon) splashButtonIcon.className = 'fas fa-tools text-xs';
-          splashBtn.className = 'mt-6 bg-rose-600 hover:bg-rose-700 text-white px-8 py-3.5 rounded-full font-bold shadow-xl shadow-rose-600/30 transition-all flex items-center justify-center gap-2 mx-auto w-full sm:w-auto animate-pulse';
+          splashBtn.className = 'mt-6 bg-rose-300 hover:bg-rose-500 text-white px-5 py-3.5 rounded-full font-bold shadow-xl shadow-rose-600/30 transition-all flex items-center justify-center gap-2 mx-auto w-full sm:w-auto animate-pulse';
       } else {
           if (splashButtonText) splashButtonText.textContent = safeText(activeSettings.Splash_Button_Text, 'Mulai Isi Buku Tamu');
           if (splashButtonIcon) splashButtonIcon.className = 'fas fa-arrow-right text-xs';
-          splashBtn.className = 'mt-6 bg-blue-600 hover:bg-blue-700 text-white px-8 py-3.5 rounded-full font-bold shadow-xl shadow-blue-600/30 transition-all flex items-center justify-center gap-2 mx-auto w-full sm:w-auto';
+          splashBtn.className = 'mt-6 bg-blue-300 hover:bg-blue-500 text-white px-5 py-3.5 rounded-full font-bold shadow-xl shadow-blue-600/30 transition-all flex items-center justify-center gap-2 mx-auto w-full sm:w-auto';
       }
   }
 
