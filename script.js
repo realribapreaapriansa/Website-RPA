@@ -490,12 +490,29 @@ function applyWebBranding(data) {
      document.querySelectorAll('.dynamic-logo-placeholder').forEach(el => el.classList.add('hidden'));
   }
 
+
+  const splashBtn = document.querySelector('button[onclick="skipSplash()"]');
+  const splashButtonText = document.getElementById('splash-button-text');
+  const splashButtonIcon = document.getElementById('splash-button-icon');
   const gbStatus = String(activeSettings.Guestbook_Status || 'Open').toLowerCase();
+  const isClosed = gbStatus === 'close' || gbStatus === 'tutup' || gbStatus === 'maintenance';
+
+  if (splashBtn) {
+    splashBtn.disabled = false;
+    if (splashButtonText) splashButtonText.textContent = isClosed ? 'Masuk Mode Perbaikan/Update' : 'Mulai Isi Buku Tamu';
+    if (splashButtonIcon) splashButtonIcon.className = `fas ${isClosed ? 'fa-tools' : 'fa-arrow-right'} text-xs`;
+  }
   const attendanceView = document.getElementById('view-attendance');
   const splash = document.getElementById('splash-screen');
   const isSplashVisible = splash && !splash.classList.contains('hidden');
 
-  if (gbStatus === 'close' || gbStatus === 'tutup' || gbStatus === 'maintenance') {
+  if (isClosed) {
+    if (splashBtn) splashBtn.className = 'w-full sm:w-auto bg-rose-800 hover:bg-rose-700 text-white font-extrabold px-9 py-4 rounded-2xl text-sm shadow-xl transition-all flex items-center justify-center gap-3 border border-white/20 cursor-pointer';
+  } else if (splashBtn) {
+    splashBtn.className = 'w-full sm:w-auto bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-600 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold px-9 py-4 rounded-2xl text-sm shadow-xl shadow-blue-600/30 transition-all hover:scale-105 active:scale-95 flex items-center justify-center gap-3 border border-white/20 cursor-pointer';
+  }
+
+  if (isClosed) {
       const formCard = document.getElementById('guest-form-card');
       if (formCard) formCard.classList.add('hidden');
       
@@ -506,8 +523,7 @@ function applyWebBranding(data) {
       const formCard = document.getElementById('guest-form-card');
       if (formCard && !isSplashVisible) formCard.classList.remove('hidden');
       
-      const secretBtn = document.getElementById('btn-book-secret');
-      if (secretBtn) secretBtn.remove();
+      document.getElementById('btn-book-secret')?.remove();
   }
 }
 
@@ -2848,68 +2864,6 @@ async function submitData() {
 /* ================================================================
    WEB BRANDING (RILIS KUNCIAN & UBAH TEKS TOMBOL SPLASH)
    ================================================================ */
-function applyWebBranding(data) {
-  if (!data || data.length === 0) return;
-  const activeSettings = data.find(s => s.Status === 'publish' || s.Status === 'active') || data[0];
-
-  if (activeSettings.Site_Name) document.title = activeSettings.Site_Name;
-  if (activeSettings.Favicon_URL) {
-     let favicon = document.getElementById('dynamic-favicon');
-     if (favicon) { favicon.href = activeSettings.Favicon_URL; }
-     else {
-        favicon = document.createElement('link');
-        favicon.id = 'dynamic-favicon';
-        favicon.rel = 'icon';
-        favicon.href = activeSettings.Favicon_URL;
-        document.head.appendChild(favicon);
-     }
-  }
-  if (activeSettings.Logo_URL) {
-     document.querySelectorAll('.dynamic-logo-img').forEach(img => {
-        img.src = activeSettings.Logo_URL;
-        img.classList.remove('hidden');
-     });
-     document.querySelectorAll('.dynamic-logo-placeholder').forEach(el => el.classList.add('hidden'));
-  }
-
-  // --- UBAH TEKS TOMBOL DI SPLASH SCREEN BERDASARKAN STATUS ---
-  const gbStatus = String(activeSettings.Guestbook_Status || 'Open').toLowerCase();
-  const isClosed = (gbStatus === 'close' || gbStatus === 'tutup' || gbStatus === 'maintenance');
-  
-  const splashBtn = document.querySelector('button[onclick="skipSplash()"]');
-  const splashButtonText = document.getElementById('splash-button-text');
-  const splashButtonIcon = document.getElementById('splash-button-icon');
-  
-  if (splashBtn) {
-      splashBtn.disabled = false; // BUKA KUNCIAN TOMBOL
-      
-      if (isClosed) {
-          if (splashButtonText) splashButtonText.textContent = 'Masuk Mode Perbaikan/Update';
-          if (splashButtonIcon) splashButtonIcon.className = 'fas fa-tools text-xs';
-          splashBtn.className = 'mt-6 bg-rose-800 hover:bg-rose-700 text-white px-1 py-3.5 rounded-full font-bold shadow-xl shadow-rose-600/30 transition-all flex items-center justify-center gap-2 mx-auto w-full sm:w-auto animate-pulse';
-      } else {
-          if (splashButtonText) splashButtonText.textContent = 'Mulai Isi Buku Tamu';
-          if (splashButtonIcon) splashButtonIcon.className = 'fas fa-tools text-xs';
-          splashBtn.className = 'mt-6 bg-blue-800 hover:bg-blue-700 text-white px-5 py-3.5 rounded-full font-bold shadow-xl shadow-blue-600/30 transition-all flex items-center justify-center gap-2 mx-auto w-full sm:w-auto animate-pulse';
-      }
-  }
-
-      const formCard = document.getElementById('guest-form-card');
-      const splash = document.getElementById('splash-screen');
-      const attendanceView = document.getElementById('view-attendance');
-      const isSplashVisible = splash && !splash.classList.contains('hidden');
-
-      if (isClosed) {
-        if (formCard) formCard.classList.add('hidden');
-        if (attendanceView && !attendanceView.classList.contains('hidden') && !isSplashVisible) {
-          skipSplash();
-        }
-      } else {
-        if (formCard && !isSplashVisible) formCard.classList.remove('hidden');
-        document.getElementById('btn-book-secret')?.remove();
-      }
-}
-
 /* ================================================================
    NAVIGATION
    ================================================================ */
@@ -2998,15 +2952,17 @@ function renderView(view, section) {
    RESET FORM & AUTO LOGOUT (BUG FIXED)
    ================================================================ */
 function resetAuthForms() {
-  const inputs = ['reg-first-name', 'reg-middle-name', 'reg-last-name', 'reg-name', 'reg-username', 'reg-email', 'reg-wa', 'reg-password', 'reg-password-confirm', 'reg-birth', 'reg-company', 'reg-company-address', 'reg-company-location-link', 'reg-position', 'login-identifier', 'login-password'];
+  const inputs = ['reg-first-name', 'reg-middle-name', 'reg-last-name', 'reg-name', 'reg-username', 'reg-email', 'reg-otp', 'reg-wa', 'reg-password', 'reg-password-confirm', 'reg-birth', 'reg-company', 'reg-company-address', 'reg-company-location-link', 'reg-position', 'login-identifier', 'login-password'];
   inputs.forEach(id => {
     const el = document.getElementById(id);
     if(el) el.value = '';
   });
+  document.getElementById('reg-otp-box')?.classList.add('hidden');
   document.getElementById('company-location-map')?.classList.add('hidden');
   const locationStatus = document.getElementById('company-location-status');
   if (locationStatus) locationStatus.textContent = 'Lokasi hanya diambil setelah Anda menekan tombol.';
   resetKameraUI();
+  checkPasswordStrength();
 }
 
 window.addEventListener(
@@ -5149,6 +5105,7 @@ function closeLoginPortal() {
     resetAuthForms();
     return;
   }
+  resetAuthForms();
   history.back();
 }
 
