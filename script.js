@@ -1,6 +1,3 @@
-/* PASTE URL DEPLOY APPS SCRIPT DI SINI */
-const API_URL = "https://script.google.com/macros/s/AKfycbwN-xB6BfOK3CtqzVXXoKVHe8CSGb6__FgeprTjPZfOF-8fRdme9cidDr5QhS0epj79/exec";
-
 let memoryCache = {};
 let currentUser = null;
 const GUEST_SESSION_KEY = 'zexraps_guest_session';
@@ -233,154 +230,95 @@ function getFooterCooperationGroups(rows = []) {
 let pendingRequests = {};
 let loaderCount = 0;
 let cacheTimestamps = {}; // Tambahan untuk anti-stuck realtime
+let toastDismissTimer = null;
 
-/* ================================================================
-   API CONNECTOR & SISTEM CACHE (ANTI-STUCK REALTIME)
-   ================================================================ */
-async function apiCall(method = 'GET', payload = {}) {
-    const url = API_URL;
-    const options = {
-        method: method.toUpperCase(),
-        redirect: 'follow',
-        cache: 'no-store',
-        headers: {}
-    };
-    let targetUrl = url;
-    if (method.toUpperCase() === 'POST') {
-        options.headers['Content-Type'] = 'text/plain;charset=utf-8';
-        const requestPayload = { ...payload };
-        if (authSessionToken && !requestPayload.sessionToken) {
-            requestPayload.sessionToken = authSessionToken;
-        }
-        options.body = JSON.stringify(requestPayload);
-    } else {
-        const params = new URLSearchParams();
-        const requestPayload = { ...payload };
-        if (authSessionToken && !requestPayload.sessionToken) {
-            requestPayload.sessionToken = authSessionToken;
-        }
-        Object.entries(requestPayload || {}).forEach(([k, v]) => {
-            params.set(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
-        });
-        // Bypass cache Apps Script 100%
-        params.set('_t', Date.now()); 
-        if (params.toString()) {
-            targetUrl = `${url}?${params.toString()}`;
-        }
-    }
-    const response = await fetch(targetUrl, options);
-    const text = await response.text();
-    try {
-        return JSON.parse(text);
-    } catch (e) {
-        throw new Error('Respons Apps Script gagal diproses atau bukan JSON.');
-    }
+const CACHE_DURATION_MS = 60 * 1000;
+
+async function getCachedData(collectionName, forceRefresh = false) {
+  const key = String(collectionName || '').trim();
+  if (!key) throw new Error('Nama koleksi wajib diisi.');
+
+  const cached = memoryCache[key];
+  if (!forceRefresh && cached && Date.now() - (cacheTimestamps[key] || 0) < CACHE_DURATION_MS) {
+    return cached;
+  }
+  if (pendingRequests[key]) return pendingRequests[key];
+
+  pendingRequests[key] = apiCall({ action: 'getData', sheet: key })
+    .then(result => {
+      const value = {
+        status: result.status,
+        headers: result.headers || [],
+        data: Array.isArray(result.data) ? result.data : []
+      };
+      memoryCache[key] = value;
+      cacheTimestamps[key] = Date.now();
+      return value;
+    })
+    .finally(() => {
+      delete pendingRequests[key];
+    });
+
+  return pendingRequests[key];
 }
 
-async function getCachedData(sheetName, force = false) {
-    if (!force && memoryCache[sheetName]) return memoryCache[sheetName];
-    if (pendingRequests[sheetName] && !force) return pendingRequests[sheetName];
-
-    const reqTime = Date.now();
-    pendingRequests[sheetName] = (async () => {
-        try {
-            const result = await apiCall('GET', {
-                action: 'getData',
-                sheet: sheetName,
-                role: currentUser?.Role || 'Visitor',
-                _req: reqTime
-            });
-            if (!result || result.status !== 'success') {
-                throw new Error(result?.message || `Gagal membaca Sheet ${sheetName}`);
-            }
-            const normalized = {
-                status: 'success',
-                headers: result.headers || [],
-                data: result.data || []
-            };
-            if (!cacheTimestamps[sheetName] || reqTime >= cacheTimestamps[sheetName]) {
-                memoryCache[sheetName] = normalized;
-                cacheTimestamps[sheetName] = reqTime;
-            }
-            return normalized;
-        } finally {
-            delete pendingRequests[sheetName];
-        }
-    })();
-    return pendingRequests[sheetName];
+function invalidateCache(collectionName) {
+  if (!collectionName) {
+    memoryCache = {};
+    cacheTimestamps = {};
+    pendingRequests = {};
+    return;
+  }
+  const aliases = {
+    Home: ['Home', 'Site_Profile', 'Profile', 'Contact'],
+    Site_Profile: ['Home', 'Site_Profile', 'Profile', 'Contact'],
+    Profile: ['Home', 'Site_Profile', 'Profile', 'Contact'],
+    Contact: ['Home', 'Site_Profile', 'Profile', 'Contact'],
+    Dynamic_Menu: ['Dynamic_Menu', 'Social_Links'],
+    Social_Links: ['Dynamic_Menu', 'Social_Links'],
+    Bantuan: ['Bantuan', 'Help_Legal'],
+    Help_Legal: ['Bantuan', 'Help_Legal'],
+    Privacy_Policy: ['Privacy_Policy', 'Help_Legal'],
+    Terms_Conditions: ['Terms_Conditions', 'Help_Legal'],
+    Visitor_Consents: ['Visitor_Consents', 'System_Logs'],
+    System_Logs: ['Visitor_Consents', 'System_Logs']
+  };
+  (aliases[collectionName] || [collectionName]).forEach(key => {
+    delete memoryCache[key];
+    delete cacheTimestamps[key];
+    delete pendingRequests[key];
+  });
 }
 
 function toggleLoader(show) {
-    const loader = document.getElementById('loader');
-    if (!loader) return;
-    loaderCount = Math.max(0, loaderCount + (show ? 1 : -1));
-    loader.style.display = loaderCount > 0 ? 'flex' : 'none';
+  const loader = document.getElementById('loader');
+  if (!loader) return;
+  loaderCount = show ? loaderCount + 1 : Math.max(0, loaderCount - 1);
+  loader.classList.toggle('hidden', loaderCount === 0);
 }
 
-function invalidateCache(sheetName) {
-    delete memoryCache[sheetName];
-    delete pendingRequests[sheetName];
-    delete cacheTimestamps[sheetName];
-}
+function showToast(message, type = 'info') {
+  const toast = document.getElementById('toast');
+  const text = document.getElementById('toastText');
+  const icon = document.getElementById('toastIcon');
+  if (!toast || !text || !icon) return;
 
-/* ================================================================
-   SISTEM NOTIFIKASI ELEGAN
-   ================================================================ */
-function showToast(
-  message,
-  type = 'success'
-) {
-  const toast =
-    document.getElementById('toast');
-
-  const toastText =
-    document.getElementById('toastText');
-
-  const toastIcon =
-    document.getElementById('toastIcon');
-
-  if (!toast || !toastText || !toastIcon) {
-    return;
-  }
-
-  toastText.textContent = message;
-
-  if (type === 'error') {
-
-    toast.className =
-      'toast-glass show fixed top-6 left-1/2 -translate-x-1/2 z-[999999] px-6 py-4 rounded-2xl font-bold text-xs sm:text-sm shadow-2xl flex items-center gap-3 backdrop-blur-xl border bg-rose-600/90 text-white border-rose-400/50 shadow-rose-900/30';
-
-    toastIcon.className =
-      'fas fa-circle-xmark text-xl text-white';
-
-  } else if (type === 'warning') {
-
-    toast.className =
-      'toast-glass show fixed top-6 left-1/2 -translate-x-1/2 z-[999999] px-6 py-4 rounded-2xl font-bold text-xs sm:text-sm shadow-2xl flex items-center gap-3 backdrop-blur-xl border bg-amber-500/90 text-white border-amber-300/50 shadow-amber-900/30';
-
-    toastIcon.className =
-      'fas fa-triangle-exclamation text-xl text-white';
-
-  } else if (type === 'info') {
-
-    toast.className =
-      'toast-glass show fixed top-6 left-1/2 -translate-x-1/2 z-[999999] px-6 py-4 rounded-2xl font-bold text-xs sm:text-sm shadow-2xl flex items-center gap-3 backdrop-blur-xl border bg-blue-600/90 text-white border-blue-400/50 shadow-blue-900/30';
-
-    toastIcon.className =
-      'fas fa-circle-info text-xl text-white';
-
-  } else {
-
-    toast.className =
-      'toast-glass show fixed top-6 left-1/2 -translate-x-1/2 z-[999999] px-6 py-4 rounded-2xl font-bold text-xs sm:text-sm shadow-2xl flex items-center gap-3 backdrop-blur-xl border bg-slate-900/95 text-white border-slate-700/80 shadow-slate-950/50';
-
-    toastIcon.className =
-      'fas fa-circle-check text-xl text-emerald-400';
-  }
-
-  setTimeout(() => {
-    toast.classList.remove('show');
-  }, 3800);
+  const normalizedType = ['success', 'warning', 'error'].includes(String(type).toLowerCase())
+    ? String(type).toLowerCase()
+    : 'info';
+  const icons = {
+    success: 'fas fa-circle-check',
+    warning: 'fas fa-triangle-exclamation',
+    error: 'fas fa-circle-xmark',
+    info: 'fas fa-circle-info'
+  };
+  text.textContent = String(message || '');
+  icon.className = `text-xl ${icons[normalizedType]}`;
+  toast.classList.remove('toast-success', 'toast-warning', 'toast-error', 'toast-info');
+  toast.classList.add(`toast-${normalizedType}`, 'show');
+  toast.setAttribute('role', normalizedType === 'error' ? 'alert' : 'status');
+  window.clearTimeout(toastDismissTimer);
+  toastDismissTimer = window.setTimeout(() => toast.classList.remove('show'), 3500);
 }
 
 /* ================================================================
@@ -490,29 +428,12 @@ function applyWebBranding(data) {
      document.querySelectorAll('.dynamic-logo-placeholder').forEach(el => el.classList.add('hidden'));
   }
 
-
-  const splashBtn = document.querySelector('button[onclick="skipSplash()"]');
-  const splashButtonText = document.getElementById('splash-button-text');
-  const splashButtonIcon = document.getElementById('splash-button-icon');
   const gbStatus = String(activeSettings.Guestbook_Status || 'Open').toLowerCase();
-  const isClosed = gbStatus === 'close' || gbStatus === 'tutup' || gbStatus === 'maintenance';
-
-  if (splashBtn) {
-    splashBtn.disabled = false;
-    if (splashButtonText) splashButtonText.textContent = isClosed ? 'Masuk Mode Perbaikan/Update' : 'Mulai Isi Buku Tamu';
-    if (splashButtonIcon) splashButtonIcon.className = `fas ${isClosed ? 'fa-tools' : 'fa-arrow-right'} text-xs`;
-  }
   const attendanceView = document.getElementById('view-attendance');
   const splash = document.getElementById('splash-screen');
   const isSplashVisible = splash && !splash.classList.contains('hidden');
 
-  if (isClosed) {
-    if (splashBtn) splashBtn.className = 'w-full sm:w-auto bg-rose-800 hover:bg-rose-700 text-white font-extrabold px-9 py-4 rounded-2xl text-sm shadow-xl transition-all flex items-center justify-center gap-3 border border-white/20 cursor-pointer';
-  } else if (splashBtn) {
-    splashBtn.className = 'w-full sm:w-auto bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-600 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold px-9 py-4 rounded-2xl text-sm shadow-xl shadow-blue-600/30 transition-all hover:scale-105 active:scale-95 flex items-center justify-center gap-3 border border-white/20 cursor-pointer';
-  }
-
-  if (isClosed) {
+  if (gbStatus === 'close' || gbStatus === 'tutup' || gbStatus === 'maintenance') {
       const formCard = document.getElementById('guest-form-card');
       if (formCard) formCard.classList.add('hidden');
       
@@ -523,7 +444,8 @@ function applyWebBranding(data) {
       const formCard = document.getElementById('guest-form-card');
       if (formCard && !isSplashVisible) formCard.classList.remove('hidden');
       
-      document.getElementById('btn-book-secret')?.remove();
+      const secretBtn = document.getElementById('btn-book-secret');
+      if (secretBtn) secretBtn.remove();
   }
 }
 
@@ -1418,7 +1340,7 @@ async function requestEmailOTP() {
       "Kirim Kode";
 
     showToast(
-      "Koneksi bermasalah saat mengirim kode verifikasi.",
+      e.message || "Koneksi bermasalah saat mengirim kode verifikasi.",
       "error"
     );
 
@@ -1543,7 +1465,8 @@ function setGuestSession(fullName, email, attendanceResult = {}) {
     UserID: String(attendanceData.UserID || attendanceData.id || attendanceResult.UserID || attendanceResult.id || email).trim(),
     FullName: String(fullName || '').trim(),
     Email: String(email || '').trim(),
-    Role: 'Visitor'
+    Role: 'Visitor',
+    sessionToken: String(attendanceResult.guestSessionToken || '')
   };
 
   try {
@@ -1746,7 +1669,7 @@ async function submitAttendance() {
   } catch(e) {
 
     showToast(
-      "Koneksi bermasalah saat memverifikasi atau menyimpan absensi.",
+      e.message || "Koneksi bermasalah saat memverifikasi atau menyimpan absensi.",
       "error"
     );
 
@@ -2370,7 +2293,7 @@ async function switchVisitorTab(tab, isSilent = false) {
           </h2>
 
           <p class="text-sm text-slate-500 mt-2">
-            Pengaturan akun dikelola berdasarkan data pengguna yang tersimpan di Sheet Users.
+            Pengaturan akun dikelola berdasarkan data pengguna yang tersimpan di Firebase.
           </p>
 
           <div class="mt-6 p-4 bg-slate-50 rounded-2xl text-sm">
@@ -2551,7 +2474,7 @@ function openModalInput(row = null) {
   const headers = memoryCache[activeModule].headers.slice(1);
   
   document.getElementById('modal-title').innerText = (row ? 'Edit: ' : 'Tambah: ') + activeModule.replace(/_/g, ' ');
-  document.getElementById('modal-subtitle').innerText = row ? 'Data tersimpan otomatis ke Google Sheets.' : 'Tambahkan data baru ke dalam sistem.';
+  document.getElementById('modal-subtitle').innerText = row ? 'Data tersimpan otomatis ke Firebase.' : 'Tambahkan data baru ke dalam sistem.';
   
   const body = document.getElementById('modal-body');
   body.innerHTML = '';
@@ -2563,7 +2486,7 @@ function openModalInput(row = null) {
   headers.forEach(col => {
     const label = col.replace(/_/g, ' ');
     
-    // Deteksi Format Berdasarkan Nama Kolom Google Sheets
+    // Deteksi tipe kolom untuk menentukan input konten atau media.
     const isVideo = /video|movie|clip/i.test(col);
     const isImage = !isVideo && /image|cover|thumbnail|pic|logo|favicon|foto|avatar/i.test(col);
     const isFile = !isVideo && /file|document|pdf|cv|berkas|arsip|link/i.test(col);
@@ -2577,15 +2500,14 @@ function openModalInput(row = null) {
     if (isVideo) {
        body.innerHTML += `<div class="${span} bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
          <label class="font-black text-slate-800 text-sm mb-3 flex items-center gap-2"><i class="fas fa-video text-violet-600"></i> Video URL: ${label}</label>
-         <p class="text-xs text-slate-500 leading-relaxed mb-4">Video disimpan di Drive/hosting dan spreadsheet menyimpan tautannya, sehingga ukuran file tidak dibatasi oleh sel Google Sheets. Atur izin tautan ke publik sebelum ditempel.</p>
-         <a href="https://drive.google.com/drive/my-drive" target="_blank" rel="noopener" class="inline-flex items-center gap-2 mb-4 bg-violet-50 text-violet-700 px-4 py-2.5 rounded-xl text-xs font-bold"><i class="fab fa-google-drive"></i> Unggah Video ke Drive</a>
-         <input type="text" id="inp-${col}" value="${safe}" oninput="autoConvertDriveLink(this)" placeholder="Tempel URL publik video (Drive, YouTube, Vimeo, atau MP4)" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:border-violet-500 focus:bg-white outline-none transition-all">
+         <p class="text-xs text-slate-500 leading-relaxed mb-4">Simpan video pada layanan hosting pilihan Anda, lalu tempel tautan publiknya di sini.</p>
+         <input type="text" id="inp-${col}" value="${safe}" oninput="autoConvertDriveLink(this)" placeholder="Tempel URL publik video (YouTube, Vimeo, atau MP4)" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:border-violet-500 focus:bg-white outline-none transition-all">
        </div>`;
     } else if (isMedia) {
        // Tampilan Khusus Input Gambar / File / Link
        const bgIcon = isImage ? 'fa-image text-blue-500/10' : 'fa-folder-open text-emerald-500/10';
        const titleIcon = isImage ? 'fa-camera text-blue-500' : 'fa-link text-emerald-500';
-       const titleText = isImage ? 'Upload Gambar' : 'Dokumen / Link';
+       const titleText = isImage ? 'Gambar / Link' : 'Dokumen / Link';
        
        let previewHtml = isImage 
            ? `<img id="prev-${col}" src="${safe}" class="${v && safeUrl(v) ? '' : 'hidden'} h-32 w-48 object-cover rounded-xl border-4 border-white shadow-md mt-4">` 
@@ -2599,25 +2521,14 @@ function openModalInput(row = null) {
            
            <div class="flex flex-col gap-4 relative z-10">
              
-             <!-- Tombol Upload File -->
-             <div class="relative overflow-hidden inline-block w-full">
-               <button type="button" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3.5 px-5 rounded-xl text-sm shadow-md transition-colors flex items-center justify-center gap-2">
-                 <i class="fas fa-cloud-upload-alt"></i> ${isImage ? 'Pilih Gambar (JPG/PNG)' : 'Pilih File (PDF/DOCX/PPT)'}
-               </button>
-               <input type="file" accept="${isImage ? 'image/png, image/jpeg, image/webp' : '.pdf,.doc,.docx,.ppt,.pptx'}" onchange="processMediaUpload(event, '${col}', '${isImage ? 'image' : 'file'}')" class="absolute inset-0 opacity-0 cursor-pointer">
+             <div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-800">
+               <i class="fas fa-circle-info mr-1"></i> Unggah file dinonaktifkan agar tetap memakai layanan gratis. Tempel URL publik file pada kolom di bawah.
              </div>
              
-             <!-- Pemisah -->
-             <div class="flex items-center gap-3">
-                 <div class="h-px bg-slate-200 flex-1"></div>
-                 <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">ATAU PASTE LINK</span>
-                 <div class="h-px bg-slate-200 flex-1"></div>
-             </div>
-
-             <!-- Kolom Link Drive / Web -->
+             <!-- Kolom tautan publik -->
              <div class="w-full">
-                 <input type="text" id="inp-${col}" value="${safe}" oninput="autoConvertDriveLink(this)" placeholder="https://drive.google.com/..." class="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-50 outline-none transition-all">
-                 ${isImage ? '<p class="mt-2 text-[11px] leading-relaxed text-slate-500">Untuk video berukuran besar, tambahkan kolom <b>Video_URL</b> pada sheet, unggah video ke Drive/hosting, lalu tempel tautan publik di kolom tersebut.</p>' : ''}
+                 <input type="text" id="inp-${col}" value="${safe}" oninput="autoConvertDriveLink(this)" placeholder="https://..." class="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-50 outline-none transition-all">
+                 ${isImage ? '<p class="mt-2 text-[11px] leading-relaxed text-slate-500">Untuk video, gunakan kolom <b>Video_URL</b> dan tempel tautan publik dari layanan hosting.</p>' : ''}
              </div>
            </div>
            
@@ -2643,126 +2554,19 @@ function openModalInput(row = null) {
 function autoConvertDriveLink(inputEl) {
     let url = inputEl.value;
     
-    // Otomatis ubah link Google Drive biasa menjadi link Direct Download/Viewer
+    // Pertahankan dukungan tautan Drive lama saat konten spreadsheet dimigrasikan.
     const driveRegex = /drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/;
     const match = url.match(driveRegex);
     
     if (match && match[1]) {
         inputEl.value = `https://drive.google.com/uc?export=view&id=${match[1]}`;
-        showToast("Link Google Drive dikonversi agar bisa diakses Publik!", "info");
+        showToast("Tautan Drive lama dikonversi ke format pratinjau.", "info");
         
         const prevEl = document.getElementById(inputEl.id.replace('inp-', 'prev-'));
         if (prevEl) {
             if (prevEl.tagName === 'IMG') prevEl.src = inputEl.value;
             prevEl.classList.remove('hidden');
         }
-    }
-}
-
-let cropperInstance = null;
-let currentCropTargetCol = '';
-
-async function processMediaUpload(e, col, type) {
-    const file = e.target.files[0];
-    if (!file) return;
-
-    const input = document.getElementById('inp-' + col);
-    
-    // PENANGANAN GAMBAR -> Masuk ke Mode Pemotong (Cropper)
-    if (type === 'image' && file.type.startsWith('image/')) {
-        const reader = new FileReader();
-        reader.readAsDataURL(file);
-        reader.onload = (event) => {
-            openCropperModal(event.target.result, col);
-        };
-    } 
-    // PENANGANAN FILE DOKUMEN (PDF/WORD/PPT)
-    else if (type === 'file') {
-        // BATAS AMAN GOOGLE SHEETS: 45 KB (45.000 byte)
-        if (file.size > 45000) {
-            showToast('File terlalu besar! Database hanya mampu menampung file di bawah 45 KB. Untuk file besar, WAJIB gunakan link Google Drive.', 'error');
-        } else {
-            showToast("Memproses dokumen...", "info");
-            const reader = new FileReader();
-            reader.readAsDataURL(file);
-            reader.onload = () => {
-                if (input) input.value = reader.result;
-                const prev = document.getElementById('prev-' + col);
-                if (prev) prev.classList.remove('hidden');
-                showToast('File Dokumen berhasil dikonversi dan siap disimpan.', 'success');
-            };
-        }
-    }
-    e.target.value = ''; 
-}
-
-/* KENDALI CROPPER GAMBAR */
-function openCropperModal(imageSrc, col) {
-    currentCropTargetCol = col;
-    document.getElementById('cropper-modal').classList.remove('hidden');
-    const img = document.getElementById('cropper-image');
-    img.src = imageSrc;
-
-    if (cropperInstance) cropperInstance.destroy();
-    
-    // Inisialisasi Cropper.js dengan jeda agar UI selesai terbuka
-    setTimeout(() => {
-        cropperInstance = new Cropper(img, {
-            aspectRatio: NaN, // Default bebas
-            viewMode: 1,
-            autoCropArea: 0.9,
-            background: false
-        });
-    }, 150);
-}
-
-function setCropRatio(ratio) {
-    if (cropperInstance) cropperInstance.setAspectRatio(ratio);
-}
-
-function closeCropper() {
-    document.getElementById('cropper-modal').classList.add('hidden');
-    if (cropperInstance) cropperInstance.destroy();
-    cropperInstance = null;
-}
-
-async function applyCrop() {
-    if (!cropperInstance) return;
-    showToast("Mengompresi potongan gambar...", "info");
-    
-    // Ambil hasil potongan, kompres ukuran piksel jadi max 400x400
-    const canvas = cropperInstance.getCroppedCanvas({
-        maxWidth: 400,
-        maxHeight: 400
-    });
-    
-    // Turunkan kualitas ke 40% agar sangat ringan masuk Google Sheets
-    const compressedBase64 = canvas.toDataURL('image/jpeg', 0.4);
-    
-    if (compressedBase64.length > 49000) {
-        showToast('Gambar potongan ini masih terlalu padat detailnya. Gunakan Link Drive.', 'error');
-    } else {
-        const input = document.getElementById('inp-' + currentCropTargetCol);
-        const prev = document.getElementById('prev-' + currentCropTargetCol);
-        if (input) input.value = compressedBase64;
-        if (prev) { prev.src = compressedBase64; prev.classList.remove('hidden'); }
-        showToast('Gambar berhasil dipotong dan siap disimpan!', 'success');
-    }
-    closeCropper();
-}
-
-function autoConvertDriveLink(inputEl) {
-    let url = inputEl.value;
-    const driveRegex = /drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/;
-    const match = url.match(driveRegex);
-    if (match && match[1]) {
-        inputEl.value = `https://drive.google.com/uc?export=view&id=${match[1]}`;
-        showToast("Link Drive dikonversi ke mode publik!", "info");
-    const preview = document.getElementById(inputEl.id.replace('inp-', 'prev-'));
-    if (preview) {
-      if (preview.tagName === 'IMG') preview.src = inputEl.value;
-      preview.classList.remove('hidden');
-    }
     }
 }
 
@@ -2784,7 +2588,7 @@ function closeModalForm() {
 }
 
 /* ================================================================
-   SUBMIT DATA (TAMBAH/EDIT DENGAN JEDA SIMPAN GOOGLE SHEETS)
+   SUBMIT DATA (TAMBAH/EDIT KE FIRESTORE)
    ================================================================ */
 async function refreshWebsiteAfterAdminChange(sheetName) {
   const publicSections = {
@@ -2861,9 +2665,7 @@ async function submitData() {
   }
 }
 
-/* ================================================================
-   WEB BRANDING (RILIS KUNCIAN & UBAH TEKS TOMBOL SPLASH)
-   ================================================================ */
+
 /* ================================================================
    NAVIGATION
    ================================================================ */
@@ -2952,17 +2754,15 @@ function renderView(view, section) {
    RESET FORM & AUTO LOGOUT (BUG FIXED)
    ================================================================ */
 function resetAuthForms() {
-  const inputs = ['reg-first-name', 'reg-middle-name', 'reg-last-name', 'reg-name', 'reg-username', 'reg-email', 'reg-otp', 'reg-wa', 'reg-password', 'reg-password-confirm', 'reg-birth', 'reg-company', 'reg-company-address', 'reg-company-location-link', 'reg-position', 'login-identifier', 'login-password'];
+  const inputs = ['reg-first-name', 'reg-middle-name', 'reg-last-name', 'reg-name', 'reg-username', 'reg-email', 'reg-wa', 'reg-password', 'reg-password-confirm', 'reg-birth', 'reg-company', 'reg-company-address', 'reg-company-location-link', 'reg-position', 'login-identifier', 'login-password'];
   inputs.forEach(id => {
     const el = document.getElementById(id);
     if(el) el.value = '';
   });
-  document.getElementById('reg-otp-box')?.classList.add('hidden');
   document.getElementById('company-location-map')?.classList.add('hidden');
   const locationStatus = document.getElementById('company-location-status');
   if (locationStatus) locationStatus.textContent = 'Lokasi hanya diambil setelah Anda menekan tombol.';
   resetKameraUI();
-  checkPasswordStrength();
 }
 
 window.addEventListener(
@@ -5105,7 +4905,6 @@ function closeLoginPortal() {
     resetAuthForms();
     return;
   }
-  resetAuthForms();
   history.back();
 }
 
@@ -6237,6 +6036,20 @@ splashObserver.observe(document, { childList: true, subtree: true });
 document.addEventListener('DOMContentLoaded', async () => {
     splashObserver.disconnect(); // Matikan observer berjaga-jaga
 
+    if (authSessionToken) {
+        try {
+            const session = await apiCall({ action: 'restoreSession' });
+            if (session.authenticated && session.user) {
+                currentUser = session.user;
+            } else {
+                authSessionToken = '';
+                sessionStorage.removeItem('zexraps_auth_session');
+            }
+        } catch (error) {
+            console.warn('Sesi Firebase belum dapat dipulihkan:', error);
+        }
+    }
+
     history.replaceState({ view: 'attendance', section: null }, '', '');
     renderView('attendance', null);
     if (typeof startSplashTimer === 'function') startSplashTimer();
@@ -6254,7 +6067,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 }, { once: true });
 
-// Fungsi darurat jika Google Sheets gagal merespons
+// Fungsi darurat jika Firebase gagal merespons
 function unlockSplashButton() {
     const btn = document.querySelector('button[onclick="skipSplash()"]');
     if (btn) {
@@ -7263,11 +7076,8 @@ async function handleRegister() {
         whatsapp: document.getElementById('reg-wa').value,
         password: document.getElementById('reg-password').value,
         
-        // BUG FIXED: Jangan di-stringify jadi satu, pecah jadi 3 agar Backend mudah membaca dan menyimpannya ke Sheet!
-        faceFront: tempFaceData.front,
-        faceRight: tempFaceData.right,
-        faceLeft: tempFaceData.left,
-        faceDescriptor: JSON.stringify(tempFaceData.descriptor || []), // Kirim 128 titik biometrik ke server
+        // Kirim descriptor saja; foto tetap di perangkat dan tidak diunggah.
+        faceDescriptor: JSON.stringify(tempFaceData.descriptor || []),
         faceDescriptors: JSON.stringify(descriptors),
         
         deviceInfo: meta.deviceInfo,
@@ -7308,7 +7118,7 @@ async function handleRegister() {
   } catch(e) {
 
     showToast(
-      "Gagal Terhubung ke Server",
+      e.message || "Gagal terhubung ke layanan akun.",
       "error"
     );
 
@@ -7338,10 +7148,6 @@ async function handleLogin() {
     return showToast('Descriptor wajah tidak valid. Tutup kamera lalu verifikasi ulang.', 'warning');
   }
 
-  if (!tempFaceData.front) {
-    return showToast('Foto wajah login belum tersedia. Verifikasi ulang wajah Anda.', 'warning');
-  }
-
   toggleLoader(true);
   try {
     const json = await apiCall('POST', {
@@ -7350,8 +7156,7 @@ async function handleLogin() {
         identifier: normalizedIdentifier,
         password,
         faceVerified: isFaceVerified,
-        loginFacePhoto: tempFaceData.front,
-        faceDescriptor: JSON.stringify(tempFaceData.descriptor),
+        loginFaceDescriptor: JSON.stringify(tempFaceData.descriptor || []),
         deviceInfo: navigator.userAgent
       }
     });
@@ -7402,19 +7207,16 @@ async function handleLogin() {
    LOGOUT (KEMBALI KE DASHBOARD PUBLIK)
    ================================================================ */
 function handleLogout() {
-  const sessionToken = authSessionToken;
-  if (sessionToken) {
-    apiCall('POST', { action: 'logout', sessionToken }).catch(error => {
-      console.warn('Logout server gagal:', error);
+  const token = authSessionToken;
+  if (token) {
+    apiCall({ action: 'logout', sessionToken: token }).catch(error => {
+      console.error('Gagal mengakhiri sesi Firebase di server:', error);
     });
   }
-
   authSessionToken = '';
   sessionStorage.removeItem('zexraps_auth_session');
   currentUser = null;
   pendingContentAction = null;
-  pendingProtectedDocumentsAccess = false;
-  pendingPublicProfileAccess = false;
   memoryCache = {};
   isFaceVerified = false;
   tempFaceData = { front: '', right: '', left: '', descriptor: [], descriptors: {} };
@@ -8424,18 +8226,18 @@ async function refreshManual(btnEl) {
     try {
         if (!navigator.onLine) throw new Error("NETWORK_OFFLINE");
 
-        // PENGHAPUSAN CACHE TOTAL UNTUK MEMAKSA TARIK BARU DARI SHEET
+        // Hapus cache agar permintaan berikutnya mengambil data terbaru dari Firebase.
         memoryCache = {};
         pendingRequests = {};
         cacheTimestamps = {};
 
         await refreshCurrentData(false);
-        showToast("Data berhasil diperbarui sesuai Sheet!", "success");
+        showToast("Data berhasil diperbarui dari Firebase!", "success");
     } catch (error) {
         if (!navigator.onLine || error.message === "NETWORK_OFFLINE") {
             showToast("Gagal memuat data. Silahkan cek internet Anda.", "error");
         } else {
-            showToast("Data berhasil diperbarui sesuai Sheet!", "success");
+            showToast(error.message || "Data gagal diperbarui dari Firebase.", "error");
         }
     } finally {
         icons.forEach(i => i.classList.remove('fa-spin'));
@@ -9094,7 +8896,12 @@ async function syncChatMessages() {
             if (identity.Role === 'SuperAdmin') filteredChats = allChats.filter(c => c.Room === 'Admin');
             else filteredChats = allChats.filter(c => c.Room === 'Admin' && (c.Sender_Name === identity.FullName || c.Sender_ID === identity.UserID || c.Sender_Email === identity.Email || c.Sender_Name === 'Admin Support'));
         } else {
-            filteredChats = allChats.filter(c => c.Room === activeChatRoom || ((c.Sender_Name === activeChatRoom || c.Sender_ID === activeChatRoom || c.Sender_Email === activeChatRoom) && c.Room === 'Admin'));
+            const selectedVisitor = (memoryCache.Users?.data || []).find(user => user.FullName === activeChatRoom);
+            filteredChats = allChats.filter(c =>
+                c.Room === activeChatRoom ||
+                ((c.Sender_Name === activeChatRoom || c.Sender_ID === activeChatRoom || c.Sender_Email === activeChatRoom) && c.Room === 'Admin') ||
+                (selectedVisitor && c.Room === 'Admin' && c.Recipient_ID === selectedVisitor.UserID)
+            );
         }
         renderChatBubbles(filteredChats);
     } catch (e) {}
@@ -9204,6 +9011,9 @@ async function sendChatMessage() {
 
     let targetRoom = activeChatRoom;
     if (identity.Role === 'SuperAdmin' && activeChatRoom !== 'Global' && activeChatRoom !== 'Admin') targetRoom = 'Admin';
+    const recipient = identity.Role === 'SuperAdmin' && targetRoom === 'Admin'
+        ? (memoryCache.Users?.data || []).find(user => user.FullName === activeChatRoom)
+        : null;
 
     try {
         const senderName = identity.Role === 'SuperAdmin' ? 'Admin Support' : identity.FullName;
@@ -9217,7 +9027,9 @@ async function sendChatMessage() {
                 Sender_Name: senderName,
                 Sender_Role: identity.Role || 'Visitor',
                 Room: targetRoom,
-                Message: msg
+                Message: msg,
+                Recipient_ID: recipient?.UserID || '',
+                Recipient_Email: recipient?.Email || ''
             }
         });
         if (result?.status === 'success') {
@@ -9229,187 +9041,4 @@ async function sendChatMessage() {
         showToast(e.message || 'Gagal mengirim pesan.', 'error');
         input.value = msg; 
     }
-}
-
-function openCreatorStudio(moduleName, existingItem = null) {
-  const isQuick = moduleName === 'QuickPost';
-  RPA_STATE.studioModule = isQuick ? 'Portfolio' : moduleName;
-  RPA_STATE.editingId = null;
-  RPA_STATE.mediaDataUrl = '';
-  RPA_STATE.mediaFileName = '';
-  RPA_STATE.mediaMimeType = '';
-
-  const bar = document.getElementById('studioAttachedFileBar');
-  if (bar) bar.classList.add('hidden');
-  const urlInput = document.getElementById('studioExternalUrl');
-  if (urlInput) urlInput.value = '';
-  switchMediaSource('file');
-
-  document.getElementById('studioModulePicker').classList.toggle('hidden', !isQuick);
-  document.getElementById('creatorStudioModal').classList.remove('hidden');
-  renderStudioFields(existingItem);
-}
-
-function renderStudioFields(item) {
-  const mod = RPA_STATE.studioModule;
-  const wrap = document.getElementById('studioDynamicFields');
-  if (item) {
-    const firstKey = Object.keys(item)[0];
-    RPA_STATE.editingId = item[firstKey];
-  }
-
-  let html = '';
-  if (mod === 'Social_Links') {
-    html = `
-      <div class="rpa-field-group"><label>Nama Platform</label><input id="f_Platform" class="rpa-input" value="${escapeHtml(item?.Platform || '')}" placeholder="Contoh: Instagram / TikTok / GitHub" required oninput="updateStudioLivePreview()"></div>
-      <div class="rpa-field-group"><label>Tautan URL Lengkap</label><input id="f_URL" type="url" class="rpa-input" value="${escapeHtml(item?.URL || '')}" placeholder="https://..." required oninput="updateStudioLivePreview()"></div>
-      <div class="rpa-field-group"><label>Ikon FontAwesome</label><input id="f_Icon" class="rpa-input" value="${escapeHtml(item?.Icon || 'fab fa-instagram')}" placeholder="fab fa-instagram"></div>
-      <div class="rpa-field-group"><label>Urutan Tampil</label><input id="f_SortOrder" type="number" class="rpa-input" value="${escapeHtml(item?.SortOrder || (RPA_STATE.db.Social_Links.length + 1))}"></div>
-    `;
-  } else if (mod === 'Career_Timeline') {
-    html = `
-      <div class="rpa-field-group"><label>Tahun</label><input id="f_Year" class="rpa-input" value="${escapeHtml(item?.Year || '2026')}" required oninput="updateStudioLivePreview()"></div>
-      <div class="rpa-field-group"><label>Peran / Jenjang</label><input id="f_Title" class="rpa-input" value="${escapeHtml(item?.Title || '')}" placeholder="Mahasiswa PGSD / Founder" required oninput="updateStudioLivePreview()"></div>
-      <div class="rpa-field-group"><label>Instansi / Organisasi</label><input id="f_Organization" class="rpa-input" value="${escapeHtml(item?.Organization || '')}" required oninput="updateStudioLivePreview()"></div>
-      <div class="rpa-field-group"><label>Lokasi</label><input id="f_Location" class="rpa-input" value="${escapeHtml(item?.Location || 'Trenggalek, Jawa Timur')}"></div>
-      <div class="rpa-field-group"><label>Deskripsi</label><textarea id="f_Description" class="rpa-textarea" rows="3" oninput="updateStudioLivePreview()">${escapeHtml(item?.Description || '')}</textarea></div>
-    `;
-  } else if (mod === 'Site_Profile') {
-    html = `
-      <div class="rpa-field-group"><label>Nama Lengkap</label><input id="f_FullName" class="rpa-input" value="${escapeHtml(item?.FullName || '')}" required oninput="updateStudioLivePreview()"></div>
-      <div class="rpa-field-group"><label>Headline</label><input id="f_Headline" class="rpa-input" value="${escapeHtml(item?.Headline || '')}" oninput="updateStudioLivePreview()"></div>
-      <div class="rpa-field-group"><label>Bio Singkat</label><textarea id="f_Bio" class="rpa-textarea" rows="3" oninput="updateStudioLivePreview()">${escapeHtml(item?.Bio || '')}</textarea></div>
-      <div class="rpa-field-group"><label>Lokasi</label><input id="f_Location" class="rpa-input" value="${escapeHtml(item?.Location || '')}"></div>
-      <div class="rpa-field-group"><label>Email Kontak</label><input id="f_Email" class="rpa-input" value="${escapeHtml(item?.Email || '')}"></div>
-      <div class="rpa-field-group"><label>WhatsApp</label><input id="f_WhatsApp" class="rpa-input" value="${escapeHtml(item?.WhatsApp || '')}"></div>
-    `;
-  } else if (mod === 'Blog') {
-    html = `
-      <div class="rpa-field-group"><label>Judul Artikel</label><input id="f_Title" class="rpa-input" value="${escapeHtml(item?.Title || '')}" required oninput="updateStudioLivePreview()"></div>
-      <div class="rpa-field-group"><label>Ringkasan Singkat (Excerpt)</label><input id="f_Excerpt" class="rpa-input" value="${escapeHtml(item?.Excerpt || '')}" placeholder="Ringkasan 1-2 kalimat..."></div>
-      <div class="rpa-field-group"><label>Penulis</label><input id="f_Author" class="rpa-input" value="${escapeHtml(item?.Author || 'Riba Prea Apriansa')}"></div>
-      <div class="rpa-field-group"><label>Isi Artikel Lengkap</label><textarea id="f_Content" class="rpa-textarea" rows="5" required oninput="updateStudioLivePreview()">${escapeHtml(item?.Content || '')}</textarea></div>
-    `;
-  } else if (mod === 'Help_Legal') {
-    html = `
-      <div class="rpa-field-group"><label>Kategori Utama</label>
-        <select id="f_Category" class="rpa-select">
-          <option value="bantuan" ${item?.Category === 'bantuan' ? 'selected' : ''}>Bantuan & Panduan</option>
-          <option value="privacy" ${item?.Category === 'privacy' ? 'selected' : ''}>Kebijakan Privasi</option>
-          <option value="terms" ${item?.Category === 'terms' ? 'selected' : ''}>Syarat & Ketentuan</option>
-        </select>
-      </div>
-      <div class="rpa-field-group"><label>Sub Kategori</label><input id="f_SubCategory" class="rpa-input" value="${escapeHtml(item?.SubCategory || 'Umum')}"></div>
-      <div class="rpa-field-group"><label>Judul Pasal / Panduan</label><input id="f_Title" class="rpa-input" value="${escapeHtml(item?.Title || '')}" required oninput="updateStudioLivePreview()"></div>
-      <div class="rpa-field-group"><label>Isi Pasal / Panduan</label><textarea id="f_Content" class="rpa-textarea" rows="4" required oninput="updateStudioLivePreview()">${escapeHtml(item?.Content || '')}</textarea></div>
-      <div class="rpa-field-group"><label>Urutan</label><input id="f_SortOrder" type="number" class="rpa-input" value="${escapeHtml(item?.SortOrder || 1)}"></div>
-    `;
-  } else {
-    html = `
-      <div class="rpa-field-group"><label>Judul</label><input id="f_Title" class="rpa-input" value="${escapeHtml(item?.Title || '')}" placeholder="Masukkan judul..." required oninput="updateStudioLivePreview()"></div>
-      <div class="rpa-field-group"><label>Kategori</label><input id="f_Category" class="rpa-input" value="${escapeHtml(item?.Category || (mod === 'Documents' ? 'CV' : 'Umum'))}"></div>
-      ${mod === 'Portfolio' ? `<div class="rpa-field-group"><label>Link Proyek / Demo (Opsional)</label><input id="f_Link" type="url" class="rpa-input" value="${escapeHtml(item?.Link || '')}" placeholder="https://..."></div>` : ''}
-      <div class="rpa-field-group"><label>Deskripsi / Konten</label><textarea id="f_Description" class="rpa-textarea" rows="3" placeholder="Tulis deskripsi lengkap..." oninput="updateStudioLivePreview()">${escapeHtml(item?.Description || item?.Content || '')}</textarea></div>
-    `;
-  }
-  wrap.innerHTML = html;
-  updateStudioLivePreview();
-}
-
-function handleStudioFilePicked(input) {
-  const file = input.files && input.files[0];
-  if (!file) return;
-  if (file.size > 8 * 1024 * 1024) {
-    alert('Ukuran file maksimal 8 MB agar tidak gagal saat diunggah ke Google Drive. Untuk file besar, gunakan tab Tautan URL.');
-    input.value = '';
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = function (e) {
-    RPA_STATE.mediaDataUrl = e.target.result;
-    RPA_STATE.mediaFileName = file.name;
-    RPA_STATE.mediaMimeType = file.type;
-    showAttachedBar(file.name, `${(file.size / 1024).toFixed(1)} KB • Siap diunggah otomatis ke Drive`);
-    updateStudioLivePreview();
-  };
-  reader.readAsDataURL(file);
-}
-
-function stopStudioCamera() {
-  if (RPA_STATE.cameraStream) {
-    RPA_STATE.cameraStream.getTracks().forEach(t => t.stop());
-    RPA_STATE.cameraStream = null;
-  }
-  const video = document.getElementById('studioCameraVideo');
-  if (video) video.classList.add('hidden');
-  const snapBtn = document.getElementById('btnSnapCamera');
-  if (snapBtn) snapBtn.classList.add('hidden');
-}
-
-async function submitCreatorStudio(e) {
-  e.preventDefault();
-  const btn = document.getElementById('studioSubmitBtn');
-  btn.disabled = true;
-  btn.textContent = 'Menyimpan...';
-
-  const mod = RPA_STATE.studioModule;
-  const payloadData = { _uploadedFileName: RPA_STATE.mediaFileName };
-
-  document.querySelectorAll('#studioDynamicFields input, #studioDynamicFields textarea, #studioDynamicFields select').forEach(el => {
-    const key = el.id.replace('f_', '');
-    payloadData[key] = el.value;
-  });
-
-  if (RPA_STATE.mediaDataUrl) {
-    if (mod === 'Portfolio' || mod === 'Blog') payloadData.CoverImage_URL = RPA_STATE.mediaDataUrl;
-    else if (mod === 'Documents') {
-      payloadData.File_URL = RPA_STATE.mediaDataUrl;
-      const ext = (RPA_STATE.mediaFileName.split('.').pop() || 'FILE').toUpperCase();
-      payloadData.FileType = ext;
-    } else if (mod === 'Site_Profile') payloadData.Avatar_URL = RPA_STATE.mediaDataUrl;
-    else payloadData.Image_URL = RPA_STATE.mediaDataUrl;
-  }
-
-  if (RPA_STATE.editingId) payloadData.id = RPA_STATE.editingId;
-
-  try {
-    const res = await fetch(API_URL, {
-      method: 'POST',
-      body: JSON.stringify({
-        action: RPA_STATE.editingId ? 'update' : 'insert',
-        sheet: mod,
-        sessionToken: localStorage.getItem('rpa_session_token') || '',
-        data: payloadData
-      })
-    });
-    const json = await res.json();
-    if (json.status === 'success') {
-      closeCreatorStudio();
-      await initRpaStudioAdmin();
-    } else {
-      alert(json.message || 'Gagal menyimpan data.');
-    }
-  } catch (err) {
-    alert('Terjadi gangguan koneksi ke server.');
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = '<i class="fas fa-check-circle"></i> Simpan & Publikasikan';
-  }
-}
-
-async function toggleGuestbookStatus(isOpen) {
-  const sub = document.getElementById('rpaGuestbookSub');
-  if (sub) sub.textContent = isOpen ? 'Pengunjung wajib isi buku tamu' : 'Gerbang buku tamu nonaktif';
-  const brand = RPA_STATE.db.Web_Branding[0];
-  if (!brand) return;
-  brand.Guestbook_Status = isOpen ? 'Open' : 'Close';
-  await fetch(API_URL, {
-    method: 'POST',
-    body: JSON.stringify({
-      action: 'update',
-      sheet: 'Web_Branding',
-      sessionToken: localStorage.getItem('rpa_session_token') || '',
-      data: { id: brand.BrandID, Guestbook_Status: brand.Guestbook_Status }
-    })
-  });
 }

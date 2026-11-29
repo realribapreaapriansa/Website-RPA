@@ -1,0 +1,188 @@
+/* AUTH UPGRADE */
+.auth-overlay{position:fixed;inset:0;background:rgba(15,23,42,.72);backdrop-filter:blur(10px);z-index:99998;display:flex;align-items:center;justify-content:center;padding:16px}
+.auth-card{width:min(520px,100%);max-height:92vh;overflow:auto;background:#fff;border-radius:28px;box-shadow:0 30px 90px rgba(0,0,0,.3)}
+.auth-tab{padding:.7rem 1rem;border-radius:.8rem;font-size:.75rem;font-weight:800}
+.auth-tab.active{background:#eff6ff;color:#2563eb}
+.protected-card{background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#fff;border-radius:28px;padding:28px;box-shadow:0 18px 50px rgba(30,64,175,.18)}
+.face-preview{width:180px;height:180px;border-radius:28px;object-fit:cover;background:#0f172a;border:4px solid #e2e8f0}
+
+/* ====================================================================
+   TAMBAHAN CSS UNTUK PASSWORD & KAMERA
+   ==================================================================== */
+
+/* Tambahan Keyframes untuk animasi spin agar tidak error di editor */
+@keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+/* Animasi Spinner di Kamera */
+.animate-spin-slow {
+    animation: spin 8s linear infinite;
+}
+
+/* Efek Cermin Untuk Kamera Depan (Mencegah user bingung saat selfie) */
+#face-camera {
+    transform: scaleX(-1);
+    -webkit-transform: scaleX(-1);
+}
+
+/* Warna Indikator Password Strength */
+.pw-weak { background-color: #f43f5e !important; } /* Rose 500 */
+.pw-medium { background-color: #eab308 !important; } /* Yellow 500 */
+.pw-strong { background-color: #10b981 !important; } /* Emerald 500 */
+
+/* Mencegah input number menampilkan panah (arrows) di browser */
+input[type=number]::-webkit-inner-spin-button, 
+input[type=number]::-webkit-outer-spin-button { 
+    -webkit-appearance: none; 
+    margin: 0; 
+}
+input[type=number] {
+    -moz-appearance: textfield;
+    appearance: textfield; /* Standar baru agar editor tidak komplain */
+}
+
+/* Transisi Halus Form Lupa Akun */
+#recovery-dynamic-form, #recovery-new-data-form {
+    transition: all 0.3s ease-in-out;
+}
+
+.portal-backdrop {
+    background: linear-gradient(135deg, #0f172a 0%, #123047 52%, #0f4c5c 100%);
+}
+
+.portal-shell {
+    isolation: isolate;
+}
+
+.portal-intro {
+    background: linear-gradient(155deg, #164e63 0%, #0f766e 56%, #14532d 100%);
+}
+
+.portal-intro-pattern {
+    opacity: 0.13;
+    background-image: linear-gradient(135deg, transparent 0 48%, rgba(255,255,255,.55) 49%, transparent 50%), linear-gradient(45deg, transparent 0 48%, rgba(255,255,255,.35) 49%, transparent 50%);
+    background-size: 34px 34px, 52px 52px;
+    mask-image: linear-gradient(135deg, #000 0%, transparent 75%);
+}
+
+.portal-auth-pane {
+    min-width: 0;
+    width: 100%;
+}
+
+#view-login .portal-shell {
+    width: min(100%, 672px);
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.public-portal-cta {
+    min-height: 42px;
+    background: #0f172a;
+    color: #ffffff;
+    box-shadow: 0 6px 16px rgba(15, 23, 42, .16);
+    transition: background-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+
+.public-portal-cta:hover,
+.public-portal-cta:focus-visible {
+    background: #1d4ed8;
+    box-shadow: 0 8px 20px rgba(29, 78, 216, .24);
+}
+
+.public-portal-cta:active {
+    transform: translateY(1px);
+}
+
+.auth-submit-button {
+    width: 100%;
+    min-height: 52px;
+    padding: 14px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    border: 0;
+    border-radius: 12px;
+    color: #ffffff;
+    font-size: .9rem;
+    font-weight: 800;
+    line-height: 1.25;
+    box-shadow: 0 8px 18px rgba(15, 23, 42, .14);
+    transition: background-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+
+.auth-submit-primary {
+    background: #1d4ed8;
+    box-shadow: 0 8px 18px rgba(29, 78, 216, .22);
+}
+
+.auth-submit-primary:hover,
+.auth-submit-primary:focus-visible {
+    background: #1e40af;
+    box-shadow: 0 10px 22px rgba(29, 78, 216, .28);
+}
+
+.auth-submit-register {
+    background: #0f172a;
+}
+
+.auth-submit-register:hover:not(:disabled),
+.auth-submit-register:focus-visible:not(:disabled) {
+    background: #1e293b;
+}
+
+.auth-submit-button:active:not(:disabled) {
+    transform: translateY(1px);
+}
+
+.auth-submit-button:disabled {
+    box-shadow: none;
+}
+
+.animate-portal-enter {
+    animation: portalEnter 0.42s cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+@keyframes portalEnter {
+    from { opacity: 0; transform: translateY(14px) scale(0.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.face-guide {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: min(52%, 220px);
+    aspect-ratio: 0.78;
+    transform: translate(-50%, -50%);
+    border: 2px solid rgba(255,255,255,.72);
+    border-radius: 48% 48% 44% 44%;
+    box-shadow: 0 0 0 999px rgba(2, 6, 23, .16), inset 0 0 24px rgba(255,255,255,.08);
+    pointer-events: none;
+}
+
+@media (max-width: 639px) {
+    #view-login {
+        padding: 10px;
+    }
+
+    .portal-shell {
+        min-height: calc(100dvh - 20px);
+        border-radius: 18px;
+    }
+
+    .portal-auth-pane {
+        padding: 20px 16px 24px;
+    }
+
+    #auth-register-panel .grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #auth-register-panel .md\:col-span-2 {
+        grid-column: span 1 / span 1;
+    }
+}
