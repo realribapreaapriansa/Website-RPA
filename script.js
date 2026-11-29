@@ -7351,7 +7351,7 @@ async function handleLogin() {
         password,
         faceVerified: isFaceVerified,
         loginFacePhoto: tempFaceData.front,
-        loginFaceDescriptor: JSON.stringify(tempFaceData.descriptor || []),
+        faceDescriptor: JSON.stringify(tempFaceData.descriptor),
         deviceInfo: navigator.userAgent
       }
     });
@@ -7402,10 +7402,19 @@ async function handleLogin() {
    LOGOUT (KEMBALI KE DASHBOARD PUBLIK)
    ================================================================ */
 function handleLogout() {
+  const sessionToken = authSessionToken;
+  if (sessionToken) {
+    apiCall('POST', { action: 'logout', sessionToken }).catch(error => {
+      console.warn('Logout server gagal:', error);
+    });
+  }
+
   authSessionToken = '';
   sessionStorage.removeItem('zexraps_auth_session');
   currentUser = null;
   pendingContentAction = null;
+  pendingProtectedDocumentsAccess = false;
+  pendingPublicProfileAccess = false;
   memoryCache = {};
   isFaceVerified = false;
   tempFaceData = { front: '', right: '', left: '', descriptor: [], descriptors: {} };
