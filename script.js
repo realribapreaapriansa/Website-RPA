@@ -9264,3 +9264,186 @@ async function sendChatMessage() {
         input.value = msg; 
     }
 }
+
+function openCreatorStudio(moduleName, existingItem = null) {
+  const isQuick = moduleName === 'QuickPost';
+  RPA_STATE.studioModule = isQuick ? 'Portfolio' : moduleName;
+  RPA_STATE.editingId = null;
+  RPA_STATE.mediaDataUrl = '';
+  RPA_STATE.mediaFileName = '';
+  RPA_STATE.mediaMimeType = '';
+
+  const bar = document.getElementById('studioAttachedFileBar');
+  if (bar) bar.classList.add('hidden');
+  const urlInput = document.getElementById('studioExternalUrl');
+  if (urlInput) urlInput.value = '';
+  switchMediaSource('file');
+
+  document.getElementById('studioModulePicker').classList.toggle('hidden', !isQuick);
+  document.getElementById('creatorStudioModal').classList.remove('hidden');
+  renderStudioFields(existingItem);
+}
+
+function renderStudioFields(item) {
+  const mod = RPA_STATE.studioModule;
+  const wrap = document.getElementById('studioDynamicFields');
+  if (item) {
+    const firstKey = Object.keys(item)[0];
+    RPA_STATE.editingId = item[firstKey];
+  }
+
+  let html = '';
+  if (mod === 'Social_Links') {
+    html = `
+      <div class="rpa-field-group"><label>Nama Platform</label><input id="f_Platform" class="rpa-input" value="${escapeHtml(item?.Platform || '')}" placeholder="Contoh: Instagram / TikTok / GitHub" required oninput="updateStudioLivePreview()"></div>
+      <div class="rpa-field-group"><label>Tautan URL Lengkap</label><input id="f_URL" type="url" class="rpa-input" value="${escapeHtml(item?.URL || '')}" placeholder="https://..." required oninput="updateStudioLivePreview()"></div>
+      <div class="rpa-field-group"><label>Ikon FontAwesome</label><input id="f_Icon" class="rpa-input" value="${escapeHtml(item?.Icon || 'fab fa-instagram')}" placeholder="fab fa-instagram"></div>
+      <div class="rpa-field-group"><label>Urutan Tampil</label><input id="f_SortOrder" type="number" class="rpa-input" value="${escapeHtml(item?.SortOrder || (RPA_STATE.db.Social_Links.length + 1))}"></div>
+    `;
+  } else if (mod === 'Career_Timeline') {
+    html = `
+      <div class="rpa-field-group"><label>Tahun</label><input id="f_Year" class="rpa-input" value="${escapeHtml(item?.Year || '2026')}" required oninput="updateStudioLivePreview()"></div>
+      <div class="rpa-field-group"><label>Peran / Jenjang</label><input id="f_Title" class="rpa-input" value="${escapeHtml(item?.Title || '')}" placeholder="Mahasiswa PGSD / Founder" required oninput="updateStudioLivePreview()"></div>
+      <div class="rpa-field-group"><label>Instansi / Organisasi</label><input id="f_Organization" class="rpa-input" value="${escapeHtml(item?.Organization || '')}" required oninput="updateStudioLivePreview()"></div>
+      <div class="rpa-field-group"><label>Lokasi</label><input id="f_Location" class="rpa-input" value="${escapeHtml(item?.Location || 'Trenggalek, Jawa Timur')}"></div>
+      <div class="rpa-field-group"><label>Deskripsi</label><textarea id="f_Description" class="rpa-textarea" rows="3" oninput="updateStudioLivePreview()">${escapeHtml(item?.Description || '')}</textarea></div>
+    `;
+  } else if (mod === 'Site_Profile') {
+    html = `
+      <div class="rpa-field-group"><label>Nama Lengkap</label><input id="f_FullName" class="rpa-input" value="${escapeHtml(item?.FullName || '')}" required oninput="updateStudioLivePreview()"></div>
+      <div class="rpa-field-group"><label>Headline</label><input id="f_Headline" class="rpa-input" value="${escapeHtml(item?.Headline || '')}" oninput="updateStudioLivePreview()"></div>
+      <div class="rpa-field-group"><label>Bio Singkat</label><textarea id="f_Bio" class="rpa-textarea" rows="3" oninput="updateStudioLivePreview()">${escapeHtml(item?.Bio || '')}</textarea></div>
+      <div class="rpa-field-group"><label>Lokasi</label><input id="f_Location" class="rpa-input" value="${escapeHtml(item?.Location || '')}"></div>
+      <div class="rpa-field-group"><label>Email Kontak</label><input id="f_Email" class="rpa-input" value="${escapeHtml(item?.Email || '')}"></div>
+      <div class="rpa-field-group"><label>WhatsApp</label><input id="f_WhatsApp" class="rpa-input" value="${escapeHtml(item?.WhatsApp || '')}"></div>
+    `;
+  } else if (mod === 'Blog') {
+    html = `
+      <div class="rpa-field-group"><label>Judul Artikel</label><input id="f_Title" class="rpa-input" value="${escapeHtml(item?.Title || '')}" required oninput="updateStudioLivePreview()"></div>
+      <div class="rpa-field-group"><label>Ringkasan Singkat (Excerpt)</label><input id="f_Excerpt" class="rpa-input" value="${escapeHtml(item?.Excerpt || '')}" placeholder="Ringkasan 1-2 kalimat..."></div>
+      <div class="rpa-field-group"><label>Penulis</label><input id="f_Author" class="rpa-input" value="${escapeHtml(item?.Author || 'Riba Prea Apriansa')}"></div>
+      <div class="rpa-field-group"><label>Isi Artikel Lengkap</label><textarea id="f_Content" class="rpa-textarea" rows="5" required oninput="updateStudioLivePreview()">${escapeHtml(item?.Content || '')}</textarea></div>
+    `;
+  } else if (mod === 'Help_Legal') {
+    html = `
+      <div class="rpa-field-group"><label>Kategori Utama</label>
+        <select id="f_Category" class="rpa-select">
+          <option value="bantuan" ${item?.Category === 'bantuan' ? 'selected' : ''}>Bantuan & Panduan</option>
+          <option value="privacy" ${item?.Category === 'privacy' ? 'selected' : ''}>Kebijakan Privasi</option>
+          <option value="terms" ${item?.Category === 'terms' ? 'selected' : ''}>Syarat & Ketentuan</option>
+        </select>
+      </div>
+      <div class="rpa-field-group"><label>Sub Kategori</label><input id="f_SubCategory" class="rpa-input" value="${escapeHtml(item?.SubCategory || 'Umum')}"></div>
+      <div class="rpa-field-group"><label>Judul Pasal / Panduan</label><input id="f_Title" class="rpa-input" value="${escapeHtml(item?.Title || '')}" required oninput="updateStudioLivePreview()"></div>
+      <div class="rpa-field-group"><label>Isi Pasal / Panduan</label><textarea id="f_Content" class="rpa-textarea" rows="4" required oninput="updateStudioLivePreview()">${escapeHtml(item?.Content || '')}</textarea></div>
+      <div class="rpa-field-group"><label>Urutan</label><input id="f_SortOrder" type="number" class="rpa-input" value="${escapeHtml(item?.SortOrder || 1)}"></div>
+    `;
+  } else {
+    html = `
+      <div class="rpa-field-group"><label>Judul</label><input id="f_Title" class="rpa-input" value="${escapeHtml(item?.Title || '')}" placeholder="Masukkan judul..." required oninput="updateStudioLivePreview()"></div>
+      <div class="rpa-field-group"><label>Kategori</label><input id="f_Category" class="rpa-input" value="${escapeHtml(item?.Category || (mod === 'Documents' ? 'CV' : 'Umum'))}"></div>
+      ${mod === 'Portfolio' ? `<div class="rpa-field-group"><label>Link Proyek / Demo (Opsional)</label><input id="f_Link" type="url" class="rpa-input" value="${escapeHtml(item?.Link || '')}" placeholder="https://..."></div>` : ''}
+      <div class="rpa-field-group"><label>Deskripsi / Konten</label><textarea id="f_Description" class="rpa-textarea" rows="3" placeholder="Tulis deskripsi lengkap..." oninput="updateStudioLivePreview()">${escapeHtml(item?.Description || item?.Content || '')}</textarea></div>
+    `;
+  }
+  wrap.innerHTML = html;
+  updateStudioLivePreview();
+}
+
+function handleStudioFilePicked(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (file.size > 8 * 1024 * 1024) {
+    alert('Ukuran file maksimal 8 MB agar tidak gagal saat diunggah ke Google Drive. Untuk file besar, gunakan tab Tautan URL.');
+    input.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = function (e) {
+    RPA_STATE.mediaDataUrl = e.target.result;
+    RPA_STATE.mediaFileName = file.name;
+    RPA_STATE.mediaMimeType = file.type;
+    showAttachedBar(file.name, `${(file.size / 1024).toFixed(1)} KB • Siap diunggah otomatis ke Drive`);
+    updateStudioLivePreview();
+  };
+  reader.readAsDataURL(file);
+}
+
+function stopStudioCamera() {
+  if (RPA_STATE.cameraStream) {
+    RPA_STATE.cameraStream.getTracks().forEach(t => t.stop());
+    RPA_STATE.cameraStream = null;
+  }
+  const video = document.getElementById('studioCameraVideo');
+  if (video) video.classList.add('hidden');
+  const snapBtn = document.getElementById('btnSnapCamera');
+  if (snapBtn) snapBtn.classList.add('hidden');
+}
+
+async function submitCreatorStudio(e) {
+  e.preventDefault();
+  const btn = document.getElementById('studioSubmitBtn');
+  btn.disabled = true;
+  btn.textContent = 'Menyimpan...';
+
+  const mod = RPA_STATE.studioModule;
+  const payloadData = { _uploadedFileName: RPA_STATE.mediaFileName };
+
+  document.querySelectorAll('#studioDynamicFields input, #studioDynamicFields textarea, #studioDynamicFields select').forEach(el => {
+    const key = el.id.replace('f_', '');
+    payloadData[key] = el.value;
+  });
+
+  if (RPA_STATE.mediaDataUrl) {
+    if (mod === 'Portfolio' || mod === 'Blog') payloadData.CoverImage_URL = RPA_STATE.mediaDataUrl;
+    else if (mod === 'Documents') {
+      payloadData.File_URL = RPA_STATE.mediaDataUrl;
+      const ext = (RPA_STATE.mediaFileName.split('.').pop() || 'FILE').toUpperCase();
+      payloadData.FileType = ext;
+    } else if (mod === 'Site_Profile') payloadData.Avatar_URL = RPA_STATE.mediaDataUrl;
+    else payloadData.Image_URL = RPA_STATE.mediaDataUrl;
+  }
+
+  if (RPA_STATE.editingId) payloadData.id = RPA_STATE.editingId;
+
+  try {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      body: JSON.stringify({
+        action: RPA_STATE.editingId ? 'update' : 'insert',
+        sheet: mod,
+        sessionToken: localStorage.getItem('rpa_session_token') || '',
+        data: payloadData
+      })
+    });
+    const json = await res.json();
+    if (json.status === 'success') {
+      closeCreatorStudio();
+      await initRpaStudioAdmin();
+    } else {
+      alert(json.message || 'Gagal menyimpan data.');
+    }
+  } catch (err) {
+    alert('Terjadi gangguan koneksi ke server.');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fas fa-check-circle"></i> Simpan & Publikasikan';
+  }
+}
+
+async function toggleGuestbookStatus(isOpen) {
+  const sub = document.getElementById('rpaGuestbookSub');
+  if (sub) sub.textContent = isOpen ? 'Pengunjung wajib isi buku tamu' : 'Gerbang buku tamu nonaktif';
+  const brand = RPA_STATE.db.Web_Branding[0];
+  if (!brand) return;
+  brand.Guestbook_Status = isOpen ? 'Open' : 'Close';
+  await fetch(API_URL, {
+    method: 'POST',
+    body: JSON.stringify({
+      action: 'update',
+      sheet: 'Web_Branding',
+      sessionToken: localStorage.getItem('rpa_session_token') || '',
+      data: { id: brand.BrandID, Guestbook_Status: brand.Guestbook_Status }
+    })
+  });
+}
