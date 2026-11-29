@@ -8,5 +8,5 @@
   };
 
   window.RPA_FIREBASE_CONFIG = Object.freeze(firebaseConfig);
-  window.RPA_API_URL = 'https://YOUR-VERCEL-PROJECT.vercel.app/api';
+  window.RPA_API_URL = 'https://ribapreaapriansa.vercel.app/api/index';
 })();

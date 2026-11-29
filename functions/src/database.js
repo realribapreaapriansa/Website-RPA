@@ -181,7 +181,7 @@ async function readRecords(requestedName, requester, includeDeleted = false) {
           return sanitizeUser(record);
         }
         return publicUserRecord(record);
-      }));
+      });
     }
   }
 

@@ -25,7 +25,7 @@ Website statis dan Firestore tetap menggunakan paket gratis Firebase Spark. API 
 
 1. Buat akun di [Resend](https://resend.com/) dan tambahkan domain yang Anda miliki.
 2. Tambahkan record DNS yang diberikan Resend ke pengelola domain, lalu tunggu sampai status domain terverifikasi.
-3. Buat API key Resend. Untuk `EMAIL_FROM`, gunakan alamat di domain terverifikasi, misalnya `noreply@domain-anda.com`.
+3. Buat API key Resend. Untuk `EMAIL_FROM`, gunakan alamat email saja (tanpa nama tampilan), misalnya `noreply@domain-anda.com`.
 
 Resend Free memiliki batas kuota. Jika kuota atau verifikasi domain belum siap, pengiriman OTP tidak akan berfungsi.
 
@@ -58,7 +58,7 @@ Resend Free memiliki batas kuota. Jika kuota atau verifikasi domain belum siap, 
    vercel --prod
    ```
 
-4. Endpoint API akan berbentuk `https://nama-project-anda.vercel.app/api`. Ganti nilai `RPA_API_URL` di `js/firebase-config.js` dengan endpoint Vercel yang sebenarnya.
+4. Endpoint API akan berbentuk `https://nama-project-anda.vercel.app/api/index`. Ganti nilai `RPA_API_URL` di `js/firebase-config.js` dengan endpoint Vercel yang sebenarnya.
 
 ## Deploy website dan Firestore Rules
 
