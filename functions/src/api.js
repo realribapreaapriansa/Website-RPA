@@ -154,6 +154,7 @@ async function route(payload, req) {
       return validateRecovery(payload.data || {});
     case 'recoveryUpdate':
     case 'updateRecovery':
+    case 'updateRecoveryData':
     case 'resetPassword':
       return updateRecovery(payload.data || {});
     case 'logActivity':

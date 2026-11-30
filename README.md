@@ -1,91 +1,31 @@
-# Website RPA — Firebase Spark
+# Website RPA — Google Sheets + Apps Script
 
-Website statis dan Firestore tetap menggunakan paket gratis Firebase Spark. API Node.js dijalankan di Vercel Hobby, sedangkan email OTP dikirim melalui Resend Free. Proyek ini tidak memakai Cloud Functions atau Firebase Storage.
+Database website menggunakan Google Sheets, dan API dijalankan oleh Google Apps Script. Domain serta hosting website yang sudah ada tidak diubah oleh konfigurasi ini.
 
-## Batas layanan gratis
+## Yang digunakan website
 
-- Firestore Spark memiliki kuota harian; jika kuota terlampaui, permintaan dapat ditolak sampai kuota pulih.
-- Vercel Hobby hanya untuk proyek personal/non-komersial dan memiliki batas penggunaan. Saat batas tercapai, fungsi dapat berhenti merespons sampai periode berikutnya.
-- Resend Free memiliki batas kirim email harian dan bulanan. Domain pengirim harus diverifikasi melalui DNS.
-- Upload file dinonaktifkan. Admin dapat menempel tautan publik untuk gambar/dokumen. Foto kamera wajah hanya diproses di browser; descriptor untuk pencocokan wajah disimpan di koleksi `Users` yang hanya dapat diakses API tepercaya.
-- Tautan lama dari Firebase Storage mungkin tidak dapat dibuka pada paket Spark.
+- **Google Sheets** menyimpan data website.
+- **Google Apps Script** membaca/menulis Spreadsheet, mengirim OTP melalui Gmail, dan mengelola file di Google Drive.
+- **Hosting website yang sudah terpasang** tetap digunakan; perubahan ini tidak mengubah DNS atau domain.
 
-## Persiapan Firebase
+Firebase Firestore, Vercel API, dan Resend tidak diperlukan untuk alur database ini. Jangan hapus project atau kredensial lama sebelum website selesai diuji.
 
-1. Pilih project `website-rpa-519cc` di [Firebase Console](https://console.firebase.google.com/).
-2. Pastikan **Firestore Database** sudah dibuat. Paket Spark cukup; pilih Production mode dan lokasi `asia-southeast1` jika database belum dibuat. Lokasi database tidak dapat diubah kemudian.
-3. Jangan aktifkan Cloud Functions atau Firebase Storage untuk arsitektur ini. Firestore Rules menolak akses browser langsung; API Vercel memakai service account.
-4. Di [Google Cloud Console](https://console.cloud.google.com/), pilih project yang sama, lalu buka **IAM & Admin → Service Accounts**:
-   - Buat service account bernama `website-rpa-api`.
-   - Beri role **Cloud Datastore User**.
-   - Buat dan unduh key JSON.
-   - Simpan file dengan aman di luar repository; jangan kirim ke siapa pun atau commit ke Git.
+## URL Apps Script
 
-## Email OTP dengan Resend
+URL Web App lama sudah diatur di `js/app-config.js`. `js/api-client.js` memakai GET untuk membaca data dan POST `text/plain` untuk aksi lain agar sesuai dengan endpoint Apps Script.
 
-1. Buat akun di [Resend](https://resend.com/) dan tambahkan domain yang Anda miliki.
-2. Tambahkan record DNS yang diberikan Resend ke pengelola domain, lalu tunggu sampai status domain terverifikasi.
-3. Buat API key Resend. Untuk `EMAIL_FROM`, gunakan alamat email saja (tanpa nama tampilan), misalnya `noreply@domain-anda.com`.
+Jika URL lama tidak lagi aktif:
 
-Resend Free memiliki batas kuota. Jika kuota atau verifikasi domain belum siap, pengiriman OTP tidak akan berfungsi.
+1. Buka project Google Apps Script yang terhubung ke Spreadsheet website.
+2. Pilih **Deploy → Manage deployments** dan periksa deployment tipe **Web app**.
+3. Jika perlu, edit deployment atau buat deployment baru dengan **Execute as: Me** dan akses **Anyone**.
+4. Salin URL Web App yang berakhiran `/exec` ke `window.RPA_API_URL` di `js/app-config.js`.
+5. Saat Google meminta izin, izinkan Apps Script mengakses Spreadsheet, Drive, dan mengirim email.
 
-## Deploy API ke Vercel
+Pastikan Apps Script terhubung ke Spreadsheet yang benar. Bila project Apps Script berdiri sendiri, isi `SPREADSHEET_ID` pada `APP_CONFIG` dengan ID Spreadsheet; bila script terikat pada Spreadsheet yang benar, pengaturan itu dapat dibiarkan kosong.
 
-1. Pasang Node.js 22, lalu buka PowerShell di folder project:
+## Memeriksa API
 
-   ```powershell
-   cd D:\Website-RPA
-   npm install
-   npm install -g vercel
-   vercel login
-   vercel
-   ```
+Buka URL Web App dengan `?action=ping`. Respons yang diharapkan berisi `"status":"success"` dan pesan `"RPA Studio API Active"`. Setelah itu uji pemuatan halaman, buku tamu, OTP, login, dan perubahan konten admin.
 
-   Saat diminta, buat project baru dan gunakan folder utama sebagai Root Directory.
-2. Di dashboard Vercel, buka **Project → Settings → Environment Variables**, lalu tambahkan untuk Production:
-
-   | Nama | Nilai |
-   | --- | --- |
-   | `FIREBASE_SERVICE_ACCOUNT_JSON` | Seluruh isi key JSON service account |
-   | `RESEND_API_KEY` | API key dari Resend |
-   | `EMAIL_FROM` | Alamat pengirim dari domain terverifikasi |
-   | `FRONTEND_ORIGINS` | `https://website-rpa-519cc.web.app,https://website-rpa-519cc.firebaseapp.com` |
-
-   Jika memakai domain website sendiri, tambahkan origin tersebut ke `FRONTEND_ORIGINS`, dipisahkan koma tanpa garis miring di akhir. Jangan masukkan rahasia ke file source code.
-3. Deploy ulang dari folder project:
-
-   ```powershell
-   vercel --prod
-   ```
-
-4. Endpoint API akan berbentuk `https://nama-project-anda.vercel.app/api/index`. Ganti nilai `RPA_API_URL` di `js/firebase-config.js` dengan endpoint Vercel yang sebenarnya.
-
-## Deploy website dan Firestore Rules
-
-Pasang Node.js 22 atau lebih baru dan Firebase CLI, lalu jalankan dari PowerShell di folder project:
-
-```powershell
-cd D:\Website-RPA
-npm install
-npm install -g firebase-tools
-firebase login
-firebase use website-rpa-519cc
-firebase deploy --only firestore:rules,hosting
-```
-
-Setelah deploy selesai, buka URL Hosting. Uji `https://nama-project-anda.vercel.app/api?action=ping`; hasil yang diharapkan berisi `"status":"success"`. Kemudian uji kirim OTP, buku tamu, registrasi, login, pemulihan akun, serta halaman admin.
-
-## Admin pertama
-
-Daftar melalui website dengan email yang dapat menerima OTP. Setelah akun tercatat, buka **Firestore Database → Data → Users**, cari dokumen akun Anda, lalu ubah field `Role` menjadi string `SuperAdmin`. Logout dan login kembali. Akun baru selalu dibuat sebagai `Visitor`.
-
-## Impor CSV dari spreadsheet
-
-Ekspor tab yang diperlukan sebagai CSV UTF-8 dengan header sesuai skema pada `functions/src/config.js`. Letakkan di `functions/data` dengan nama koleksi canonical, misalnya `Portfolio.csv`. Jangan impor koleksi OTP atau sesi.
-
-```powershell
-$env:GOOGLE_APPLICATION_CREDENTIALS = 'C:\path\ke\service-account.json'
-npm run import:csv -- .\functions\data
-```
-
-Importer menolak ID kosong dan menghentikan proses jika menemukan dokumen yang sudah ada, agar data tidak tertimpa. Hapus atau amankan key service account setelah impor selesai.
+Setelah perubahan source code, commit dan push melalui GitHub Desktop agar hosting website yang sudah terhubung dapat memperbarui file.

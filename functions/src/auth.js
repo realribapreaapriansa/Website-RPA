@@ -427,12 +427,16 @@ async function updateRecovery(data) {
   if (!userSnapshot.exists) throw new Error('Akun tidak ditemukan.');
   const user = userSnapshot.data();
   const updates = {};
-  if (data.username) updates.Username = String(data.username).trim().toLowerCase();
-  if (data.email) updates.Email = normalizeEmail(data.email);
-  if (data.whatsapp) updates.WhatsApp = String(data.whatsapp).trim();
-  if (data.password) {
-    if (String(data.password).length < 8) throw new Error('Kata sandi minimal 8 karakter.');
-    updates.Password = hashPassword(data.password);
+  const nextUsername = data.username || data.newUsername;
+  const nextEmail = data.email || data.newEmail;
+  const nextWhatsapp = data.whatsapp || data.newWhatsapp;
+  const nextPassword = data.password || data.newPassword;
+  if (nextUsername) updates.Username = String(nextUsername).trim().toLowerCase();
+  if (nextEmail) updates.Email = normalizeEmail(nextEmail);
+  if (nextWhatsapp) updates.WhatsApp = String(nextWhatsapp).trim();
+  if (nextPassword) {
+    if (String(nextPassword).length < 8) throw new Error('Kata sandi minimal 8 karakter.');
+    updates.Password = hashPassword(nextPassword);
   }
   if (updates.Email && updates.Email !== normalizeEmail(user.Email)) {
     if (updates.Email !== session.verifiedEmail) throw new Error('Email baru belum diverifikasi melalui OTP.');

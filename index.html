@@ -595,12 +595,6 @@
     </div>
 </div>
 
-  <!-- Link ke file JS yang baru dibuat -->
-  <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
-  <script src="js/firebase-config.js"></script>
-  <script src="js/api-client.js"></script>
-  <script src="script.js"></script>
-
 <!-- =======================================================
      FOOTER BAWAH (STANDAR PROFESIONAL)
      ======================================================= -->
@@ -650,6 +644,8 @@
     </div>
 </footer>
 
+<div id="public-popup-root" class="hidden"></div>
+
 <div id="footer-cooperation-modal" class="footer-cooperation-modal hidden" aria-hidden="true" onclick="if(event.target === this) closeFooterCooperation()">
     <div class="footer-cooperation-dialog" role="dialog" aria-modal="true" aria-labelledby="footer-cooperation-modal-title" onclick="event.stopPropagation()">
         <div class="flex items-start justify-between gap-4">
@@ -662,5 +658,11 @@
         <div id="footer-cooperation-modal-content" class="footer-cooperation-modal-content"></div>
     </div>
 </div>
+
+  <!-- Link ke file JS yang baru dibuat -->
+  <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+  <script src="js/app-config.js"></script>
+  <script src="js/api-client.js"></script>
+  <script src="script.js"></script>
 </body>
 </html>

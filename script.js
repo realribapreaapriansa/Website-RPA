@@ -22,6 +22,9 @@ let editingRow = null;
 let currentType = null;
 let countdownTimer = null;
 let isNavigatingHistory = false;
+let currentPublicSection = 'home';
+let activePopupStorageKey = '';
+let faceCaptureTransitioning = false;
 
 // VARIABEL OTP & TIMER
 let otpTimerInterval = null;
@@ -193,6 +196,22 @@ function isFooterRecordActive(record) {
   return !status || status === 'publish' || status === 'active';
 }
 
+function isRecordPublished(record) {
+  const status = String(record?.Status || '').trim().toLowerCase();
+  return !status || ['publish', 'published', 'active'].includes(status);
+}
+
+async function fetchJsonWithTimeout(url, timeoutMs = 3000) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const response = await fetch(url, controller ? { signal: controller.signal } : {});
+    return await response.json();
+  } finally {
+    if (timer) window.clearTimeout(timer);
+  }
+}
+
 function makeFooterCompanyKey(name) {
   return String(name || '')
     .normalize('NFD')
@@ -331,9 +350,9 @@ function skipSplash() {
 
   let isClosed = false;
   if (memoryCache['Web_Branding'] && memoryCache['Web_Branding'].data) {
-      const settings = memoryCache['Web_Branding'].data.find(s => s.Status === 'publish' || s.Status === 'active') || memoryCache['Web_Branding'].data[0];
-      const stat = String(settings.Guestbook_Status || 'Open').toLowerCase();
-      if (stat === 'close' || stat === 'tutup' || stat === 'maintenance') isClosed = true;
+      const settings = memoryCache['Web_Branding'].data.find(isRecordPublished) || memoryCache['Web_Branding'].data[0];
+      const stat = String(settings?.Guestbook_Status || 'Open').trim().toLowerCase();
+      if (['close', 'closed', 'tutup', 'maintenance'].includes(stat)) isClosed = true;
   }
 
   if (isClosed) {
@@ -370,8 +389,11 @@ function skipSplash() {
    WEB BRANDING (UPDATE STATUS LIVE)
    ================================================================ */
 function applyWebBranding(data) {
-  if (!data || data.length === 0) return;
-  const activeSettings = data.find(s => s.Status === 'publish' || s.Status === 'active') || data[0];
+  if (!data || data.length === 0) {
+    if (typeof unlockSplashButton === 'function') unlockSplashButton();
+    return;
+  }
+  const activeSettings = data.find(isRecordPublished) || data[0];
 
   const siteName = safeText(activeSettings.Site_Name, '');
   if (siteName) {
@@ -428,12 +450,16 @@ function applyWebBranding(data) {
      document.querySelectorAll('.dynamic-logo-placeholder').forEach(el => el.classList.add('hidden'));
   }
 
-  const gbStatus = String(activeSettings.Guestbook_Status || 'Open').toLowerCase();
+  const gbStatus = String(activeSettings.Guestbook_Status || 'Open').trim().toLowerCase();
   const attendanceView = document.getElementById('view-attendance');
   const splash = document.getElementById('splash-screen');
   const isSplashVisible = splash && !splash.classList.contains('hidden');
 
-  if (gbStatus === 'close' || gbStatus === 'tutup' || gbStatus === 'maintenance') {
+  if (typeof unlockSplashButton === 'function') {
+      unlockSplashButton(activeSettings.Splash_Button_Text);
+  }
+
+  if (['close', 'closed', 'tutup', 'maintenance'].includes(gbStatus)) {
       const formCard = document.getElementById('guest-form-card');
       if (formCard) formCard.classList.add('hidden');
       
@@ -505,12 +531,19 @@ document.addEventListener(
   function(e) {
     if (
       e.target &&
-      ['att-code', 'recovery-otp'].includes(e.target.id)
+      ['att-code', 'reg-otp', 'recovery-otp'].includes(e.target.id)
     ) {
       e.target.value =
         e.target.value
           .replace(/\D/g, '')
           .slice(0, 4);
+    }
+    if (e.target && e.target.id === 'att-email') {
+      const btn = document.getElementById('btn-send-code');
+      if (btn && btn.disabled) {
+        btn.disabled = false;
+        btn.innerText = 'Kirim OTP';
+      }
     }
   }
 );
@@ -666,6 +699,9 @@ async function captureCompanyLocation() {
    FUNGSI GLOBAL - BISA DIPANGGIL AUTO CAPTURE DAN TOMBOL
    ================================================================ */
 async function captureFace() {
+  if (faceCaptureTransitioning) {
+    return false;
+  }
 
   const video =
     document.getElementById('face-camera');
@@ -818,11 +854,13 @@ async function captureFace() {
       faceCaptureStep = 2;
       faceStableCount = 0;
       faceAutoCaptureRunning = true; // Block kamera sementara
+      faceCaptureTransitioning = true;
 
       if (instr) instr.innerText = 'Bagus! Tahan... Sekarang perlahan tengok KANAN.';
       if (counter) counter.innerText = '1/3 ✓';
 
       setTimeout(() => {
+        faceCaptureTransitioning = false;
         faceAutoCaptureRunning = false; // Buka kembali kamera
         if (currentFaceMode === 'register' && faceCaptureStep === 2 && videoStream) {
           startAutomaticFaceDetection();
@@ -838,11 +876,13 @@ async function captureFace() {
       faceCaptureStep = 3;
       faceStableCount = 0;
       faceAutoCaptureRunning = true; // Block kamera sementara
+      faceCaptureTransitioning = true;
 
       if (instr) instr.innerText = 'Bagus! Tahan... Sekarang perlahan tengok KIRI.';
       if (counter) counter.innerText = '2/3 ✓';
 
       setTimeout(() => {
+        faceCaptureTransitioning = false;
         faceAutoCaptureRunning = false; // Buka kembali kamera
         if (currentFaceMode === 'register' && faceCaptureStep === 3 && videoStream) {
           startAutomaticFaceDetection();
@@ -1113,6 +1153,11 @@ function startAutomaticFaceDetection() {
             faceDetectionTimer = null;
 
             setTimeout(async () => { // Tambahkan async
+              const modal = document.getElementById('face-verification-modal');
+              if (!videoStream || !modal || modal.classList.contains('hidden')) {
+                faceAutoCaptureRunning = false;
+                return;
+              }
 
               if (
                 typeof captureFace ===
@@ -1226,6 +1271,12 @@ async function requestEmailOTP() {
       "Lengkapi Nama, Umur, dan Alamat Email terlebih dahulu!",
       "warning"
     );
+    return;
+  }
+
+  const parsedAge = Number(age);
+  if (!Number.isFinite(parsedAge) || parsedAge < 1 || parsedAge > 150) {
+    showToast("Masukkan umur yang valid (1-150).", "warning");
     return;
   }
 
@@ -1510,6 +1561,12 @@ async function submitAttendance() {
     return;
   }
 
+  const parsedAge = Number(age);
+  if (!Number.isFinite(parsedAge) || parsedAge < 1 || parsedAge > 150) {
+    showToast("Masukkan umur yang valid (1-150).", "warning");
+    return;
+  }
+
   if (
     !code ||
     !/^\d{4}$/.test(code)
@@ -1579,23 +1636,10 @@ async function submitAttendance() {
       "Jaringan Lokal/Indonesia";
 
     try {
-
-      const ipRes =
-        await fetch(
-          'https://api.ipify.org?format=json'
-        );
-
-      const ipData =
-        await ipRes.json();
-
-      if (
-        ipData &&
-        ipData.ip
-      ) {
-        locationIP =
-          ipData.ip;
+      const ipData = await fetchJsonWithTimeout('https://api.ipify.org?format=json', 3000);
+      if (ipData && ipData.ip) {
+        locationIP = ipData.ip;
       }
-
     } catch(e) {}
 
     const attendance =
@@ -1652,6 +1696,12 @@ async function submitAttendance() {
         'hidden'
       );
 
+    const sendOtpBtn = document.getElementById('btn-send-code');
+    if (sendOtpBtn) {
+      sendOtpBtn.disabled = false;
+      sendOtpBtn.innerText = 'Kirim OTP';
+    }
+
     setGuestSession(name, email, attendance);
 
     navigateTo(
@@ -1698,6 +1748,10 @@ async function submitAttendance() {
 async function switchVisitorTab(tab, isSilent = false) {
 
   closeVisitorSidebar();
+  if (tab !== 'message' && typeof chatSyncTimer !== 'undefined' && chatSyncTimer) {
+    clearInterval(chatSyncTimer);
+    chatSyncTimer = null;
+  }
 
   document.querySelectorAll(
     '.v-btn'
@@ -1766,8 +1820,8 @@ async function switchVisitorTab(tab, isSilent = false) {
         getCachedData('Users')
       ]);
 
-      const dataTamu = (att.data || []).reverse();
-      const dataUsers = (usersRes.data || []).reverse();
+      const dataTamu = [...(att.data || [])].reverse();
+      const dataUsers = [...(usersRes.data || [])].reverse();
 
       // Gunakan Helper baru untuk mencetak Accordion Tanggal
       const htmlTamu = buildAccordionList(dataTamu, 'tamu');
@@ -2163,12 +2217,7 @@ async function switchVisitorTab(tab, isSilent = false) {
 
       const rows =
         (res.data || [])
-        .filter(
-          x =>
-            !x.Status ||
-            x.Status === 'active' ||
-            x.Status === 'publish'
-        )
+        .filter(isRecordPublished)
         .slice(-30)
         .reverse();
 
@@ -2222,12 +2271,7 @@ async function switchVisitorTab(tab, isSilent = false) {
 
       const rows =
         (res.data || [])
-        .filter(
-          x =>
-            !x.Status ||
-            x.Status === 'publish' ||
-            x.Status === 'active'
-        )
+        .filter(isRecordPublished)
         .filter(
           x =>
             /cv|curriculum|lamaran|surat lamaran|resume|resume kerja/i
@@ -2293,7 +2337,7 @@ async function switchVisitorTab(tab, isSilent = false) {
           </h2>
 
           <p class="text-sm text-slate-500 mt-2">
-            Pengaturan akun dikelola berdasarkan data pengguna yang tersimpan di Firebase.
+            Pengaturan akun dikelola berdasarkan data pengguna yang tersimpan di Spreadsheet.
           </p>
 
           <div class="mt-6 p-4 bg-slate-50 rounded-2xl text-sm">
@@ -2450,6 +2494,8 @@ async function saveVisitorProfile() {
       );
     }
 
+  } catch (error) {
+    showToast(error.message || 'Gagal memperbarui profil.', 'error');
   } finally {
 
     toggleLoader(false);
@@ -2474,7 +2520,7 @@ function openModalInput(row = null) {
   const headers = memoryCache[activeModule].headers.slice(1);
   
   document.getElementById('modal-title').innerText = (row ? 'Edit: ' : 'Tambah: ') + activeModule.replace(/_/g, ' ');
-  document.getElementById('modal-subtitle').innerText = row ? 'Data tersimpan otomatis ke Firebase.' : 'Tambahkan data baru ke dalam sistem.';
+  document.getElementById('modal-subtitle').innerText = row ? 'Data tersimpan otomatis ke Spreadsheet.' : 'Tambahkan data baru ke dalam sistem.';
   
   const body = document.getElementById('modal-body');
   body.innerHTML = '';
@@ -2484,7 +2530,8 @@ function openModalInput(row = null) {
   }
 
   headers.forEach(col => {
-    const label = col.replace(/_/g, ' ');
+    const safeCol = escapeHtml(col);
+    const label = escapeHtml(col.replace(/_/g, ' '));
     
     // Deteksi tipe kolom untuk menentukan input konten atau media.
     const isVideo = /video|movie|clip/i.test(col);
@@ -2495,13 +2542,14 @@ function openModalInput(row = null) {
 
     const v = row && row[col] != null ? String(row[col]) : '';
     const safe = escapeHtml(v);
+    const safeImgSrc = escapeHtml(safeUrl(v));
     const span = isMedia || long ? 'md:col-span-2' : 'col-span-1';
 
     if (isVideo) {
        body.innerHTML += `<div class="${span} bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
          <label class="font-black text-slate-800 text-sm mb-3 flex items-center gap-2"><i class="fas fa-video text-violet-600"></i> Video URL: ${label}</label>
          <p class="text-xs text-slate-500 leading-relaxed mb-4">Simpan video pada layanan hosting pilihan Anda, lalu tempel tautan publiknya di sini.</p>
-         <input type="text" id="inp-${col}" value="${safe}" oninput="autoConvertDriveLink(this)" placeholder="Tempel URL publik video (YouTube, Vimeo, atau MP4)" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:border-violet-500 focus:bg-white outline-none transition-all">
+         <input type="text" id="inp-${safeCol}" value="${safe}" oninput="autoConvertDriveLink(this)" placeholder="Tempel URL publik video (YouTube, Vimeo, atau MP4)" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:border-violet-500 focus:bg-white outline-none transition-all">
        </div>`;
     } else if (isMedia) {
        // Tampilan Khusus Input Gambar / File / Link
@@ -2510,8 +2558,8 @@ function openModalInput(row = null) {
        const titleText = isImage ? 'Gambar / Link' : 'Dokumen / Link';
        
        let previewHtml = isImage 
-           ? `<img id="prev-${col}" src="${safe}" class="${v && safeUrl(v) ? '' : 'hidden'} h-32 w-48 object-cover rounded-xl border-4 border-white shadow-md mt-4">` 
-           : `<div id="prev-${col}" class="${v ? '' : 'hidden'} mt-4 p-4 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl text-xs font-bold flex items-center gap-3"><i class="fas fa-check-circle text-xl"></i> Link Terdeteksi & Tersimpan</div>`;
+           ? `<img id="prev-${safeCol}" src="${safeImgSrc}" class="${v && safeImgSrc ? '' : 'hidden'} h-32 w-48 object-cover rounded-xl border-4 border-white shadow-md mt-4">` 
+           : `<div id="prev-${safeCol}" class="${v ? '' : 'hidden'} mt-4 p-4 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl text-xs font-bold flex items-center gap-3"><i class="fas fa-check-circle text-xl"></i> Link Terdeteksi & Tersimpan</div>`;
 
        body.innerHTML += 
          `<div class="${span} bg-white p-6 rounded-3xl border border-slate-200 shadow-sm relative overflow-hidden group hover:border-blue-300 transition-colors">
@@ -2527,7 +2575,7 @@ function openModalInput(row = null) {
              
              <!-- Kolom tautan publik -->
              <div class="w-full">
-                 <input type="text" id="inp-${col}" value="${safe}" oninput="autoConvertDriveLink(this)" placeholder="https://..." class="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-50 outline-none transition-all">
+                 <input type="text" id="inp-${safeCol}" value="${safe}" oninput="autoConvertDriveLink(this)" placeholder="https://..." class="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-50 outline-none transition-all">
                  ${isImage ? '<p class="mt-2 text-[11px] leading-relaxed text-slate-500">Untuk video, gunakan kolom <b>Video_URL</b> dan tempel tautan publik dari layanan hosting.</p>' : ''}
              </div>
            </div>
@@ -2536,11 +2584,11 @@ function openModalInput(row = null) {
          </div>`;
     } else if (col === 'Guestbook_Status') {
          const s = v || 'Open';
-         body.innerHTML += `<div class="${span}"><label class="block font-black text-slate-800 text-sm mb-2">Kendali Buku Tamu</label><select id="inp-${col}" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:border-blue-500 outline-none transition-all"><option value="Open" ${s==='Open'?'selected':''}>🟢 Buka (Beroperasi)</option><option value="Close" ${s==='Close'?'selected':''}>🔴 Tutup (Mode Pemeliharaan)</option></select></div>`;
+         body.innerHTML += `<div class="${span}"><label class="block font-black text-slate-800 text-sm mb-2">Kendali Buku Tamu</label><select id="inp-${safeCol}" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:border-blue-500 outline-none transition-all"><option value="Open" ${s==='Open'?'selected':''}>🟢 Buka (Beroperasi)</option><option value="Close" ${s==='Close'?'selected':''}>🔴 Tutup (Mode Pemeliharaan)</option></select></div>`;
     } else if (long) {
-         body.innerHTML += `<div class="${span}"><label class="block font-black text-slate-800 text-sm mb-2">${label}</label><textarea id="inp-${col}" rows="5" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-700 outline-none focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-50 transition-all custom-scrollbar">${safe}</textarea></div>`;
+         body.innerHTML += `<div class="${span}"><label class="block font-black text-slate-800 text-sm mb-2">${label}</label><textarea id="inp-${safeCol}" rows="5" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-700 outline-none focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-50 transition-all custom-scrollbar">${safe}</textarea></div>`;
     } else {
-         body.innerHTML += `<div class="${span}"><label class="block font-black text-slate-800 text-sm mb-2">${label}</label><input type="text" id="inp-${col}" value="${safe}" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-700 outline-none focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-50 transition-all"></div>`;
+         body.innerHTML += `<div class="${span}"><label class="block font-black text-slate-800 text-sm mb-2">${label}</label><input type="text" id="inp-${safeCol}" value="${safe}" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-700 outline-none focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-50 transition-all"></div>`;
     }
   });
   
@@ -2561,11 +2609,21 @@ function autoConvertDriveLink(inputEl) {
     if (match && match[1]) {
         inputEl.value = `https://drive.google.com/uc?export=view&id=${match[1]}`;
         showToast("Tautan Drive lama dikonversi ke format pratinjau.", "info");
-        
-        const prevEl = document.getElementById(inputEl.id.replace('inp-', 'prev-'));
-        if (prevEl) {
-            if (prevEl.tagName === 'IMG') prevEl.src = inputEl.value;
-            prevEl.classList.remove('hidden');
+    }
+
+    const prevEl = document.getElementById(inputEl.id.replace('inp-', 'prev-'));
+    if (prevEl) {
+        const previewUrl = safeUrl(inputEl.value);
+        if (prevEl.tagName === 'IMG') {
+            if (previewUrl) {
+                prevEl.src = previewUrl;
+                prevEl.classList.remove('hidden');
+            } else {
+                prevEl.removeAttribute('src');
+                prevEl.classList.add('hidden');
+            }
+        } else {
+            prevEl.classList.toggle('hidden', !String(inputEl.value || '').trim());
         }
     }
 }
@@ -2644,11 +2702,11 @@ async function submitData() {
     data: data
   };
   if (editingId) payload.data.id = editingId;
-  closeModalForm();
   toggleLoader(true);
   try {
     const r = await apiCall('POST', payload);
     if (r.status === 'success') {
+      closeModalForm();
       showToast(r.message || 'Data berhasil disimpan!', 'success');
       invalidateCache(moduleName);
       try {
@@ -2660,6 +2718,8 @@ async function submitData() {
     } else {
       showToast(r.message || 'Gagal menyimpan data.', 'error');
     }
+  } catch (error) {
+    showToast(error.message || 'Gagal menyimpan data.', 'error');
   } finally {
     toggleLoader(false);
   }
@@ -2717,6 +2777,7 @@ function renderView(view, section) {
       const el = document.getElementById(`view-${v}`);
       if (el) el.classList.add('hidden');
   });
+  adminAuthPreviewOpen = false;
 
   const activeView = document.getElementById(`view-${view}`);
   if (activeView) activeView.classList.remove('hidden');
@@ -2725,6 +2786,7 @@ function renderView(view, section) {
   if (view === 'public') {
       let sec = section || 'home';
       if (sec === 'profil') sec = 'profile';
+      currentPublicSection = sec;
       document.querySelectorAll('.pub-sec').forEach(el => el.classList.add('hidden'));
       const target = document.getElementById(`pub-sec-${sec}`);
       if (target) target.classList.remove('hidden');
@@ -2742,7 +2804,7 @@ function renderView(view, section) {
       });
       if (sec === 'profile') renderPublicProfile();
       else if (sec === 'chat') renderPublicContact([]);
-      else renderPublicContent(sec === 'portfolio', sec);
+      else renderPublicContent(false, sec);
       
       // Munculkan footer dinamis di dashboard publik.
       if (typeof renderDynamicFooter === 'function') renderDynamicFooter();
@@ -2754,15 +2816,17 @@ function renderView(view, section) {
    RESET FORM & AUTO LOGOUT (BUG FIXED)
    ================================================================ */
 function resetAuthForms() {
-  const inputs = ['reg-first-name', 'reg-middle-name', 'reg-last-name', 'reg-name', 'reg-username', 'reg-email', 'reg-wa', 'reg-password', 'reg-password-confirm', 'reg-birth', 'reg-company', 'reg-company-address', 'reg-company-location-link', 'reg-position', 'login-identifier', 'login-password'];
+  const inputs = ['reg-first-name', 'reg-middle-name', 'reg-last-name', 'reg-name', 'reg-username', 'reg-email', 'reg-otp', 'reg-wa', 'reg-password', 'reg-password-confirm', 'reg-birth', 'reg-company', 'reg-company-address', 'reg-company-location-link', 'reg-position', 'login-identifier', 'login-password'];
   inputs.forEach(id => {
     const el = document.getElementById(id);
     if(el) el.value = '';
   });
+  document.getElementById('reg-otp-box')?.classList.add('hidden');
   document.getElementById('company-location-map')?.classList.add('hidden');
   const locationStatus = document.getElementById('company-location-status');
   if (locationStatus) locationStatus.textContent = 'Lokasi hanya diambil setelah Anda menekan tombol.';
   resetKameraUI();
+  if (typeof checkPasswordStrength === 'function') checkPasswordStrength();
 }
 
 window.addEventListener(
@@ -2771,18 +2835,15 @@ window.addEventListener(
     isNavigatingHistory = true;
 
     if (e.state && e.state.view) {
-      // Biarkan sesi tetap aktif saat navigasi antarseksi dashboard publik.
-      const publicViewIsVisible = !document.getElementById('view-public')?.classList.contains('hidden');
-      if (currentUser && (e.state.view === 'attendance' || (e.state.view === 'public' && !publicViewIsVisible))) {
-        handleLogout(); 
-      }
-      // CEK: Jika user kembali ke portal akses, bersihkan form pendaftaran
       if (e.state.view === 'attendance') {
+        if (currentUser) {
+          handleLogout(false);
+        }
         resetAuthForms();
       }
       renderView(e.state.view, e.state.section);
     } else {
-      if (currentUser) handleLogout();
+      if (currentUser) handleLogout(false);
       resetAuthForms();
       renderView('attendance', null);
     }
@@ -2853,6 +2914,14 @@ document.addEventListener('keydown', event => {
     togglePublicMenu(false);
     document.getElementById('public-menu-toggle')?.focus();
   }
+  const legalModal = document.getElementById('modal');
+  if (legalModal?.classList.contains('active')) closeModal();
+  const helpModal = document.getElementById('help-modal');
+  if (helpModal && !helpModal.classList.contains('hidden')) closeHelpCenter();
+  const recoveryModal = document.getElementById('auth-recovery');
+  if (recoveryModal && !recoveryModal.classList.contains('hidden')) closeRecoveryPanel();
+  const faceModal = document.getElementById('face-verification-modal');
+  if (faceModal && !faceModal.classList.contains('hidden')) closeFaceVerification();
 });
 
 function switchPublicSection(
@@ -2923,22 +2992,24 @@ async function openModal(
       ? 'Privacy_Policy'
       : 'Terms_Conditions';
 
-  const res =
-    await getCachedData(
-      sheetName
-    );
+  let res = { data: [] };
+  try {
+    res = await getCachedData(sheetName);
+  } catch (error) {
+    showToast(error.message || 'Gagal memuat dokumen legal.', 'error');
+    return;
+  }
+
+  const publishedRows = (res.data || []).filter(isRecordPublished);
 
   let html =
     '<div class="modal-date"><i class="fas fa-calendar-day"></i> Terakhir diperbarui: ' +
     getFormattedDate() +
     '</div>';
 
-  if (
-    res.data &&
-    res.data.length > 0
-  ) {
+  if (publishedRows.length > 0) {
 
-    res.data.forEach(
+    publishedRows.forEach(
       (item, index) => {
 
         html +=
@@ -2948,7 +3019,7 @@ async function openModal(
           '<div class="section-title"><span class="section-num">' +
           (index + 1) +
           '</span>' +
-          (
+          escapeHtml(
             item.Title ||
             item.Title_ID ||
             'Pasal'
@@ -2956,8 +3027,8 @@ async function openModal(
           '</div>';
 
         html +=
-          '<p class="section-text">' +
-          (
+          '<p class="section-text whitespace-pre-line">' +
+          escapeHtml(
             item.Content ||
             item.Description ||
             item.Content_ID ||
@@ -3214,9 +3285,9 @@ function renderEmpty(
   if (el) {
 
     el.innerHTML =
-      `<div class="empty-state">
+      `<div class="empty-state col-span-full bg-white rounded-3xl border shadow-sm">
         <i class="fas fa-inbox text-3xl mb-3 text-slate-300"></i>
-        <p>${msg}</p>
+        <p>${escapeHtml(msg)}</p>
       </div>`;
   }
 }
@@ -3312,9 +3383,11 @@ async function renderPublicContent(
   }
 
   // 3. Tarik Data Menu Lainnya di Latar Belakang (Tanpa Mengganggu Layar Utama)
-  const backgroundNames = names.filter(name => name !== priority && name !== 'Contact');
+  const backgroundNames = [...names, 'Banners', 'Popups'].filter(name => name !== priority && name !== 'Contact');
   await Promise.allSettled(backgroundNames.map(name => getCachedData(name, force)));
   updatePublicBookmarkButtons();
+  renderPublicBanners();
+  renderPublicPopup();
 
   names.forEach(name => {
     // Jangan render ulang jika sudah selesai dirender di blok prioritas atas
@@ -3459,11 +3532,15 @@ async function renderPublicHome(r) {
   const e = document.getElementById('public-home-content');
   if (!e) return;
 
-  const x = r.find(a => a.Status === 'publish' || a.Status === 'active') || r[0];
-  if (!x) { renderEmpty(e, 'Belum ada konten Home.'); return; }
+  const x = r.find(isRecordPublished) || r[0];
+  if (!x) {
+    e.className = 'w-full';
+    renderEmpty(e, 'Belum ada konten Home.');
+    return;
+  }
 
   const img = safeUrl(x.HeroImage_URL);
-  const htmlHero = `<div class="bg-white rounded-3xl p-8 md:p-14 shadow-sm border border-slate-200 flex flex-col md:flex-row items-center gap-10">${img ? `<img src="${img}" class="w-36 h-36 md:w-52 md:h-52 rounded-full object-cover shadow-xl border-4 border-white">` : ''}<div class="text-center md:text-left flex-1"><h1 class="text-3xl md:text-5xl font-black text-slate-900 leading-tight">${escapeHtml(safeText(x.Title))}</h1><p class="text-blue-600 font-bold mt-3">${escapeHtml(safeText(x.Subtitle))}</p><p class="text-slate-500 mt-4 max-w-2xl text-sm md:text-base leading-relaxed whitespace-pre-line">${escapeHtml(safeText(x.Description))}</p></div></div>`;
+  const htmlHero = `<div class="bg-white rounded-3xl p-8 md:p-14 shadow-sm border border-slate-200 flex flex-col md:flex-row items-center gap-10">${img ? `<img src="${escapeHtml(img)}" class="w-36 h-36 md:w-52 md:h-52 rounded-full object-cover shadow-xl border-4 border-white">` : ''}<div class="text-center md:text-left flex-1"><h1 class="text-3xl md:text-5xl font-black text-slate-900 leading-tight">${escapeHtml(safeText(x.Title))}</h1><p class="text-blue-600 font-bold mt-3">${escapeHtml(safeText(x.Subtitle))}</p><p class="text-slate-500 mt-4 max-w-2xl text-sm md:text-base leading-relaxed whitespace-pre-line">${escapeHtml(safeText(x.Description))}</p></div></div>`;
   const visitorWelcome = currentUser
     ? `<div class="bg-slate-900 rounded-3xl p-5 sm:p-6 text-white shadow-lg flex items-center gap-4"><span class="w-12 h-12 rounded-2xl bg-white/10 text-blue-300 flex items-center justify-center text-xl shrink-0"><i class="fas fa-user"></i></span><div class="min-w-0"><p class="text-xs uppercase tracking-wider text-slate-400 font-bold">Dashboard Visitor</p><h2 class="font-black text-lg truncate">Halo, ${escapeHtml(safeText(currentUser.FullName, 'Visitor'))}</h2><p class="text-sm text-slate-400 truncate">${escapeHtml(safeText(currentUser.Email))}</p></div></div>`
     : '';
@@ -3481,13 +3558,15 @@ async function renderPublicHome(r) {
 
   try {
     const [att, usersRes] = await Promise.all([getCachedData('Visitor_Attendance'), getCachedData('Users')]);
-    const dataTamu = (att.data || []).reverse();
-    const dataUsers = (usersRes.data || []).reverse();
+    const dataTamu = [...(att.data || [])].reverse();
+    const dataUsers = [...(usersRes.data || [])].reverse();
 
     publicStatsSnapshot = { attendance: dataTamu, accounts: dataUsers };
-    document.getElementById('public-stats-container').innerHTML = buildPublicStatsDashboard(dataTamu, dataUsers);
+    const statsContainer = document.getElementById('public-stats-container');
+    if (statsContainer) statsContainer.innerHTML = buildPublicStatsDashboard(dataTamu, dataUsers);
   } catch (err) {
-    document.getElementById('public-stats-container').innerHTML = '<div class="p-4 text-center text-rose-500 text-sm bg-rose-50 rounded-2xl">Gagal memuat data statistik.</div>';
+    const statsContainer = document.getElementById('public-stats-container');
+    if (statsContainer) statsContainer.innerHTML = '<div class="p-4 text-center text-rose-500 text-sm bg-rose-50 rounded-2xl">Gagal memuat data statistik.</div>';
   }
 }
 
@@ -3636,7 +3715,7 @@ function renderPublicPortfolio(r) {
             ${
               link
                 ? `<a
-                    href="${link}"
+                    href="${escapeHtml(link)}"
                     target="_blank"
                     rel="noopener"
                     class="mt-4 text-blue-600 font-bold text-sm"
@@ -3666,15 +3745,10 @@ function renderPublicCareer(r) {
   if (!e) return;
 
   const a =
-    r.filter(
-      x =>
-        !x.Status ||
-        x.Status === 'publish' ||
-        x.Status === 'active'
-    );
+    (r || []).filter(isRecordPublished);
 
   if (!a.length) {
-
+    e.className = 'w-full';
     renderEmpty(
       e,
       'Belum ada data Career Center.'
@@ -4074,7 +4148,7 @@ function renderPublicGallery(r) {
   const e = document.getElementById('public-gallery-content');
   if (!e) return;
 
-  const items = (r || []).filter(x => !x.Status || x.Status === 'publish' || x.Status === 'active');
+  const items = (r || []).filter(isRecordPublished);
   if (!items.length) return renderEmpty(e, 'Belum ada gallery.');
 
   e.innerHTML = items.map(item => {
@@ -4104,7 +4178,7 @@ function renderPublicBlog(r) {
   const e = document.getElementById('public-blog-content');
   if (!e) return;
 
-  const items = (r || []).filter(x => !x.Status || x.Status === 'publish' || x.Status === 'active');
+  const items = (r || []).filter(isRecordPublished);
   if (!items.length) return renderEmpty(e, 'Belum ada artikel blog.');
 
   e.innerHTML = items.map(item => {
@@ -4138,12 +4212,7 @@ function renderPublicDocuments(r) {
   if (!e) return;
 
   const rows =
-    (currentUser ? r : []).filter(
-      x =>
-        !x.Status ||
-        x.Status === 'publish' ||
-        x.Status === 'active'
-    );
+    (currentUser ? r : []).filter(isRecordPublished);
 
   const protectedRows =
     rows.filter(
@@ -4239,7 +4308,7 @@ function renderPublicDocuments(r) {
               ${
                 u
                   ? `<a
-                      href="${u}"
+                      href="${escapeHtml(u)}"
                       target="_blank"
                       rel="noopener"
                       class="inline-flex mt-4 bg-blue-600 text-white px-4 py-2 rounded-xl text-xs font-bold"
@@ -4255,6 +4324,7 @@ function renderPublicDocuments(r) {
       )
       .join('');
 
+  e.className = 'space-y-6';
   e.innerHTML =
     protectedCard +
     (
@@ -4335,9 +4405,11 @@ async function renderDynamicMenu() {
   const build = (isMobile, isFooter = false) => items.map(item => {
     const icon = `<i class="fas ${item.icon}" aria-hidden="true"></i>`;
     const accessibilityLabel = escapeHtml(item.label);
-    const itemClass = isFooter ? 'footer-nav-icon' : (isMobile ? 'mobile-menu-custom' : 'nav-btn nav-icon-btn');
+    const isActive = item.key === currentPublicSection;
+    const baseClass = isFooter ? 'footer-nav-icon' : (isMobile ? 'mobile-menu-custom' : 'nav-btn nav-icon-btn');
+    const itemClass = isActive ? `${baseClass} active${!isFooter && !isMobile ? ' text-blue-600' : ''}` : baseClass;
     if (item.url) {
-      return `<a href="${item.url}" target="_blank" rel="noopener" class="${itemClass}" aria-label="${accessibilityLabel}" title="${accessibilityLabel}">${icon}<span class="sr-only">${accessibilityLabel}</span></a>`;
+      return `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener" class="${itemClass}" aria-label="${accessibilityLabel}" title="${accessibilityLabel}">${icon}<span class="sr-only">${accessibilityLabel}</span></a>`;
     }
     return `<button onclick="switchPublicSection(this.dataset.sec)" data-sec="${escapeHtml(item.key)}" aria-label="${accessibilityLabel}" title="${accessibilityLabel}" class="${itemClass}">${icon}<span class="sr-only">${accessibilityLabel}</span></button>`;
   }).join('');
@@ -4363,12 +4435,7 @@ function renderPublicBanners() {
       memoryCache.Banners?.data ||
       []
     )
-    .filter(
-      x =>
-        !x.Status ||
-        x.Status === 'publish' ||
-        x.Status === 'active'
-    )
+    .filter(isRecordPublished)
     .sort(
       (a, b) =>
         Number(
@@ -4415,7 +4482,7 @@ function renderPublicBanners() {
               ${
                 img
                   ? `<img
-                      src="${img}"
+                      src="${escapeHtml(img)}"
                       alt=""
                     >`
                   : ''
@@ -4442,7 +4509,7 @@ function renderPublicBanners() {
                 ${
                   u
                     ? `<a
-                        href="${u}"
+                        href="${escapeHtml(u)}"
                         target="_blank"
                         rel="noopener"
                         class="inline-flex mt-4 bg-blue-600 text-white px-4 py-2 rounded-xl text-xs font-bold"
@@ -4483,12 +4550,7 @@ function renderPublicPopup() {
       memoryCache.Popups?.data ||
       []
     )
-    .filter(
-      x =>
-        !x.Status ||
-        x.Status === 'publish' ||
-        x.Status === 'active'
-    );
+    .filter(isRecordPublished);
 
   const now =
     new Date();
@@ -4522,18 +4584,14 @@ function renderPublicPopup() {
       }
     );
 
+  const popupKey = 'zexraps_popup_' + (active?.PopupID || active?.ID || active?.Title || '');
   if (
     !active ||
-    sessionStorage.getItem(
-      'zexraps_popup_' +
-      (
-        active.PopupID ||
-        active.Title
-      )
-    )
+    sessionStorage.getItem(popupKey)
   ) {
     return;
   }
+  activePopupStorageKey = popupKey;
 
   const img =
     safeUrl(
@@ -4563,7 +4621,7 @@ function renderPublicPopup() {
         ${
           img
             ? `<img
-                src="${img}"
+                src="${escapeHtml(img)}"
                 class="w-full max-h-64 object-cover"
                 alt=""
               >`
@@ -4602,7 +4660,7 @@ function renderPublicPopup() {
           ${
             u
               ? `<a
-                  href="${u}"
+                  href="${escapeHtml(u)}"
                   target="_blank"
                   rel="noopener"
                   class="inline-flex mt-6 bg-blue-600 text-white px-5 py-3 rounded-xl font-bold text-sm"
@@ -4640,28 +4698,9 @@ function closePublicPopup() {
     root.innerHTML = '';
   }
 
-  const key =
-    (
-      memoryCache.Popups?.data ||
-      []
-    )
-    .find(
-      x =>
-        !x.Status ||
-        x.Status === 'publish' ||
-        x.Status === 'active'
-    );
-
-  if (key) {
-
-    sessionStorage.setItem(
-      'zexraps_popup_' +
-      (
-        key.PopupID ||
-        key.Title
-      ),
-      '1'
-    );
+  if (activePopupStorageKey) {
+    sessionStorage.setItem(activePopupStorageKey, '1');
+    activePopupStorageKey = '';
   }
 }
 
@@ -5222,7 +5261,7 @@ async function loadAdminModule(sheetName, force = false) {
           getCachedData('Contact', force),
           getCachedData('Dynamic_Menu', force)
         ]);
-        renderAdminFooterEditor(contactResult.data || [], menuResult.data || []);
+        renderAdminFooterEditor(contactResult.data || [], menuResult.data || [], contactResult.headers || [], menuResult.headers || []);
       } catch (error) {
         if (welcomePanel) welcomePanel.innerHTML = '<div class="p-6 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 font-bold">Footer tidak dapat dimuat. Periksa koneksi lalu refresh.</div>';
         showToast(error.message || 'Gagal memuat data footer.', 'error');
@@ -5294,13 +5333,13 @@ async function loadAdminModule(sheetName, force = false) {
   }
 }
 
-function buildFooterProductAdminRow(record = {}) {
-  const menuId = escapeHtml(safeText(record.MenuID, ''));
+function buildFooterProductAdminRow(record = {}, menuIdField = 'MenuID') {
+  const menuId = escapeHtml(safeText(record[menuIdField] || record.MenuID || record.SocialID || record.ID || record.id, ''));
   const productKey = escapeHtml(getFooterProductKey(record.Section));
   const name = escapeHtml(safeText(record.Label, ''));
   const url = escapeHtml(safeText(record.URL, ''));
   const icon = escapeHtml(safeText(record.Icon, ''));
-  const enabled = Boolean(record.MenuID) && isFooterRecordActive(record);
+  const enabled = Boolean(menuId) && isFooterRecordActive(record);
 
   return `<div data-footer-product-row data-menu-id="${menuId}" data-product-key="${productKey}" class="footer-admin-company-row">
     <div class="mb-4 flex items-center justify-between gap-3">
@@ -5371,15 +5410,18 @@ function removeFooterCooperationAdminRow(button) {
   }
 }
 
-function renderAdminFooterEditor(rows, socialRows = []) {
+function renderAdminFooterEditor(rows, socialRows = [], contactHeaders = [], menuHeaders = []) {
   const panel = document.getElementById('welcome-panel');
   if (!panel) return;
 
-  const contact = rows.find(row => row.Status === 'publish' || row.Status === 'active') || rows[0];
+  const contact = rows.find(isRecordPublished) || rows[0];
   if (!contact) {
     panel.innerHTML = '<div class="p-6 rounded-xl border border-amber-200 bg-amber-50 text-amber-800 font-bold">Data Contact belum tersedia. Tambahkan satu data Contact terlebih dahulu.</div>';
     return;
   }
+  const contactIdField = contactHeaders?.[0] || 'ContactID';
+  const contactRecordId = safeText(contact[contactIdField] || contact.ContactID || contact.ProfileID || contact.ID || contact.id, '');
+  const menuIdField = menuHeaders?.[0] || 'MenuID';
 
   const fields = [
     { key: 'Email', label: 'Email', type: 'email' },
@@ -5409,7 +5451,7 @@ function renderAdminFooterEditor(rows, socialRows = []) {
       group.name = safeText(row.Label, group.name);
       group.logoUrl = safeText(row.Icon, group.logoUrl);
       group.position = Math.min(group.position || Number(row.Position || 0), Number(row.Position || 0));
-      group[cooperation.type === 'mou' ? 'mouId' : 'websiteId'] = safeText(row.MenuID, '');
+      group[cooperation.type === 'mou' ? 'mouId' : 'websiteId'] = safeText(row[menuIdField] || row.MenuID || row.SocialID || row.ID || row.id, '');
       group[cooperation.type === 'mou' ? 'mouUrl' : 'websiteUrl'] = safeText(row.URL, '');
       cooperationRecords.set(cooperation.key, group);
     }
@@ -5427,7 +5469,7 @@ function renderAdminFooterEditor(rows, socialRows = []) {
         <div><p class="text-xs font-black uppercase tracking-widest text-blue-600">Website & Tampilan</p><h2 class="mt-1 text-2xl sm:text-3xl font-black text-slate-900">Footer Website</h2></div>
         <span class="text-xs font-bold text-slate-500">Data tersimpan pada Contact</span>
       </div>
-      <form data-footer-editor data-record-id="${escapeHtml(safeText(contact.ContactID, ''))}" class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-7 shadow-sm">
+      <form data-footer-editor data-record-id="${escapeHtml(contactRecordId)}" class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-7 shadow-sm">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           ${fields.map(field => {
             const value = escapeHtml(safeText(contact[field.key], ''));
@@ -5461,11 +5503,11 @@ function renderAdminFooterEditor(rows, socialRows = []) {
           <button type="button" onclick="addFooterProductAdminRow()" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-50 text-blue-700 font-bold text-xs hover:bg-blue-100"><i class="fas fa-plus"></i>Tambah Produk/Layanan</button>
         </div>
         <div id="footer-product-admin-list" class="space-y-4">
-          ${productRecords.map(buildFooterProductAdminRow).join('')}
+          ${productRecords.map(record => buildFooterProductAdminRow(record, menuIdField)).join('')}
         </div>
         <div class="hidden" aria-hidden="true">
           ${legacyChatRecords.map(row => {
-            const id = safeText(row.MenuID, '');
+            const id = safeText(row[menuIdField] || row.MenuID || row.SocialID || row.ID || row.id, '');
             return id ? `<input type="hidden" data-legacy-chat-id value="${escapeHtml(id)}">` : '';
           }).join('')}
         </div>
@@ -5484,7 +5526,7 @@ function renderAdminFooterEditor(rows, socialRows = []) {
             const record = socialRecords.get(item.key);
             const legacyUrl = item.contactKey ? contact[item.contactKey] : '';
             const value = escapeHtml(safeText(record ? record.URL : legacyUrl, ''));
-            const menuId = escapeHtml(safeText(record?.MenuID, ''));
+            const menuId = escapeHtml(safeText(record?.[menuIdField] || record?.MenuID || record?.SocialID || record?.ID || record?.id, ''));
             return `<label class="block text-xs font-bold text-slate-700">${escapeHtml(item.label)}<input type="url" data-footer-social-key="${item.key}" data-menu-id="${menuId}" value="${value}" placeholder="https://" class="mt-1 w-full p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-normal outline-none focus:border-blue-500"></label>`;
           }).join('')}
         </div>
@@ -5599,6 +5641,10 @@ async function saveFooterCooperations(button) {
       { type: 'website', menuId: websiteId, url: websiteUrl }
     ];
     companyRows.forEach(item => {
+      if (removed) {
+        if (item.menuId) updates.push({ action: 'update', data: { id: item.menuId, Status: 'draft' } });
+        return;
+      }
       if (!item.menuId && !item.url) return;
       updates.push({
         action: item.menuId ? 'update' : 'insert',
@@ -5779,20 +5825,10 @@ function renderAdminTable(
       .map(
         row => {
 
-          const id =
-            String(
-              row[
-                headers[0]
-              ] || ''
-            )
-            .replace(
-              /'/g,
-              "\\'"
-            );
-
-          const trash =
-            row.Status ===
-            'trash';
+          const rawId = String(row[headers[0]] || '');
+          const safeRowId = escapeHtml(rawId);
+          const statusNorm = String(row.Status || '').trim().toLowerCase();
+          const trash = statusNorm === 'trash';
 
           const cells =
             headers
@@ -5812,18 +5848,16 @@ function renderAdminTable(
                   if (
                     c === 'Status'
                   ) {
-
+                    const normalizedStatus = String(v).trim().toLowerCase();
                     const cls =
                       (
-                        v ===
-                          'publish' ||
-                        v ===
-                          'active'
+                        normalizedStatus === 'publish' ||
+                        normalizedStatus === 'published' ||
+                        normalizedStatus === 'active'
                       )
                         ? 'bg-emerald-100 text-emerald-700'
                         : (
-                            v ===
-                            'trash'
+                            normalizedStatus === 'trash'
                           )
                           ? 'bg-rose-100 text-rose-700'
                           : 'bg-amber-100 text-amber-700';
@@ -5859,7 +5893,7 @@ function renderAdminTable(
                       <td class="px-5 py-4 border-b">
 
                         <img
-                          src="${v}"
+                          src="${escapeHtml(v)}"
                           class="h-10 w-10 object-cover rounded-lg border"
                         >
 
@@ -5897,7 +5931,8 @@ function renderAdminTable(
             act =
               `<button
                 type="button"
-                onclick="actionData('${id}','restore')"
+                data-row-id="${safeRowId}"
+                onclick="actionData(this.dataset.rowId,'restore')"
                 class="table-action-btn text-emerald-600 font-bold text-xs bg-emerald-50 px-3 py-1.5 rounded-lg"
               >
                 Restore
@@ -5910,7 +5945,8 @@ function renderAdminTable(
 
                 <button
                   type="button"
-                  onclick="openEditById('${id}')"
+                  data-row-id="${safeRowId}"
+                  onclick="openEditById(this.dataset.rowId)"
                   class="table-action-btn text-blue-600 font-bold text-xs bg-blue-50 px-3 py-1.5 rounded-lg"
                 >
                   Edit
@@ -5918,7 +5954,8 @@ function renderAdminTable(
 
                 <button
                   type="button"
-                  onclick="actionData('${id}','softDelete')"
+                  data-row-id="${safeRowId}"
+                  onclick="actionData(this.dataset.rowId,'softDelete')"
                   class="table-action-btn text-rose-600 font-bold text-xs bg-rose-50 px-3 py-1.5 rounded-lg"
                 >
                   Hapus
@@ -6005,6 +6042,8 @@ async function actionData(id, actionType) {
     } else {
       showToast(r.message || 'Gagal menghapus data di server.', 'error');
     }
+  } catch (error) {
+    showToast(error.message || 'Gagal memproses data di server.', 'error');
   } finally {
     toggleLoader(false);
   }
@@ -6044,9 +6083,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             } else {
                 authSessionToken = '';
                 sessionStorage.removeItem('zexraps_auth_session');
+                sessionStorage.removeItem('zexraps_auth_user_id');
             }
         } catch (error) {
-            console.warn('Sesi Firebase belum dapat dipulihkan:', error);
+            authSessionToken = '';
+            sessionStorage.removeItem('zexraps_auth_session');
+            sessionStorage.removeItem('zexraps_auth_user_id');
+            console.warn('Sesi Apps Script belum dapat dipulihkan:', error);
         }
     }
 
@@ -6067,14 +6110,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 }, { once: true });
 
-// Fungsi darurat jika Firebase gagal merespons
-function unlockSplashButton() {
+// Fungsi untuk membuka kembali tombol splash setelah Web Branding dimuat atau saat fallback
+function unlockSplashButton(customText = '') {
     const btn = document.querySelector('button[onclick="skipSplash()"]');
-    if (btn) {
-        btn.disabled = false;
-        btn.innerHTML = 'Mulai Isi Buku Tamu <i class="fas fa-arrow-right"></i>';
-        btn.className = 'mt-6 bg-blue-600 hover:bg-blue-700 text-white px-8 py-3.5 rounded-full font-bold shadow-xl shadow-blue-600/30 transition-all flex items-center justify-center gap-2 mx-auto w-full sm:w-auto';
-    }
+    if (!btn) return;
+
+    const labelText = safeText(customText, 'Mulai Isi Buku Tamu');
+    btn.disabled = false;
+    btn.className = 'w-full sm:w-auto bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-600 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold px-9 py-4 rounded-2xl text-sm shadow-xl shadow-blue-600/30 transition-all hover:scale-105 active:scale-95 flex items-center justify-center gap-3 border border-white/20 cursor-pointer';
+    btn.innerHTML = `<span id="splash-button-text">${escapeHtml(labelText)}</span><i id="splash-button-icon" class="fas fa-arrow-right text-xs"></i>`;
 }
 
 /* ================================================================
@@ -6407,6 +6451,7 @@ async function startFaceCamera(
 
   faceAutoCaptureRunning =
     false;
+  faceCaptureTransitioning = false;
 
   const modal =
     document.getElementById(
@@ -6462,7 +6507,7 @@ async function startFaceCamera(
     false;
 
   captureBtn.innerHTML =
-    '📸 Ambil Foto (<span id="face-step-counter">1/1</span>)';
+    '<i class="fas fa-camera mr-2"></i>Ambil Foto (<span id="face-step-counter">1/1</span>)';
 
   const counter =
     document.getElementById(
@@ -6611,6 +6656,12 @@ async function startFaceCamera(
           audio: false
         });
 
+    if (modal.classList.contains('hidden')) {
+      videoStream.getTracks().forEach(track => { try { track.stop(); } catch (e) {} });
+      videoStream = null;
+      return;
+    }
+
     video.srcObject =
       videoStream;
 
@@ -6674,7 +6725,7 @@ async function startFaceCamera(
     const modelReady =
       await loadFaceDetectionModel();
 
-    if (!modelReady) {
+    if (!modelReady || modal.classList.contains('hidden')) {
 
       if (videoStream) {
 
@@ -6830,6 +6881,7 @@ function closeFaceVerification() {
 
   faceAutoCaptureRunning =
     false;
+  faceCaptureTransitioning = false;
 
   const modal =
     document.getElementById(
@@ -6887,16 +6939,14 @@ async function getDeviceAndLocation() {
 
   try {
     // Menggunakan IP API untuk mendeteksi lokasi otomatis tanpa izin GPS
-    const res = await fetch('https://ipapi.co/json/');
-    const data = await res.json();
+    const data = await fetchJsonWithTimeout('https://ipapi.co/json/', 3000);
     if(data.ip) ip = data.ip;
     if(data.city) geo = `${data.city}, ${data.region}, ${data.country_name}`;
   } catch(e) {
     // Fallback jika ipapi.co gagal
     try {
-      const res2 = await fetch('https://api.ipify.org?format=json');
-      const data2 = await res2.json();
-      ip = data2.ip;
+      const data2 = await fetchJsonWithTimeout('https://api.ipify.org?format=json', 3000);
+      if (data2.ip) ip = data2.ip;
       geo = "Jaringan Lokal/Indonesia";
     } catch(err) {}
   }
@@ -6914,7 +6964,7 @@ async function sendRegisterOTP() {
   const email =
     document.getElementById(
       'reg-email'
-    ).value;
+    ).value.trim();
 
   const name = getRegistrationFullName();
 
@@ -6924,6 +6974,10 @@ async function sendRegisterOTP() {
       "Isi nama depan, nama belakang, dan email terlebih dahulu!",
       "warning"
     );
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return showToast('Format alamat email tidak valid.', 'warning');
   }
 
   toggleLoader(true);
@@ -6973,7 +7027,7 @@ async function sendRegisterOTP() {
   } catch(e) {
 
     showToast(
-      'Error jaringan',
+      e.message || 'Gagal mengirim OTP ke email.',
       "error"
     );
 
@@ -7009,12 +7063,12 @@ async function handleRegister() {
   const otp =
     document.getElementById(
       'reg-otp'
-    ).value;
+    ).value.trim();
 
   const email =
     document.getElementById(
       'reg-email'
-    ).value;
+    ).value.trim();
 
   if (
     !otp ||
@@ -7103,6 +7157,7 @@ async function handleRegister() {
         "success"
       );
 
+      resetAuthForms();
       showAuthPanel(
         'login'
       );
@@ -7163,10 +7218,16 @@ async function handleLogin() {
 
     if (json?.status === 'success' && json.user) {
       currentUser = json.user;
+      adminAuthPreviewOpen = false;
       authSessionToken = json.sessionToken || json.session || json.token || '';
       if (authSessionToken) {
         sessionStorage.setItem('zexraps_auth_session', authSessionToken);
+        sessionStorage.setItem('zexraps_auth_user_id', String(json.user.UserID || ''));
+      } else {
+        sessionStorage.removeItem('zexraps_auth_session');
+        sessionStorage.removeItem('zexraps_auth_user_id');
       }
+      resetAuthForms();
       showToast("Login Berhasil! Selamat datang.", "success");
       
       if (pendingProtectedDocumentsAccess) {
@@ -7206,15 +7267,16 @@ async function handleLogin() {
 /* ================================================================
    LOGOUT (KEMBALI KE DASHBOARD PUBLIK)
    ================================================================ */
-function handleLogout() {
+function handleLogout(redirectToPublic = true) {
   const token = authSessionToken;
   if (token) {
     apiCall({ action: 'logout', sessionToken: token }).catch(error => {
-      console.error('Gagal mengakhiri sesi Firebase di server:', error);
+      console.error('Gagal mengakhiri sesi Apps Script di server:', error);
     });
   }
   authSessionToken = '';
   sessionStorage.removeItem('zexraps_auth_session');
+  sessionStorage.removeItem('zexraps_auth_user_id');
   currentUser = null;
   pendingContentAction = null;
   memoryCache = {};
@@ -7223,8 +7285,10 @@ function handleLogout() {
   
   showToast("Sesi berhasil diakhiri.", "info");
   
-  // LOGIKA BARU: Otomatis kembali ke Dashboard Publik, BUKAN buku tamu
-  navigateTo('public', 'home', true);
+  if (redirectToPublic) {
+    // LOGIKA BARU: Otomatis kembali ke Dashboard Publik, BUKAN buku tamu
+    navigateTo('public', 'home', true);
+  }
 }
 
 /* ================================================================
@@ -7896,7 +7960,7 @@ async function submitNewRecoveryData() {
   } catch(e) {
 
     showToast(
-      "Error penyimpanan data",
+      e.message || "Error penyimpanan data",
       "error"
     );
 
@@ -7974,12 +8038,7 @@ async function openProtectedDocuments() {
 
   const rows =
     (res.data || [])
-    .filter(
-      x =>
-        !x.Status ||
-        x.Status === 'publish' ||
-        x.Status === 'active'
-    )
+    .filter(isRecordPublished)
     .filter(
       x =>
         /cv|curriculum|lamaran|surat lamaran|resume|resume kerja/i
@@ -8004,6 +8063,7 @@ async function openProtectedDocuments() {
     return;
   }
 
+  container.className = 'space-y-6';
   container.innerHTML =
     `<div class="bg-white p-7 rounded-3xl border shadow-sm">
 
@@ -8062,14 +8122,10 @@ async function openProtectedDocuments() {
                     ${
                       u
                         ? `<a
-                            href="${u}"
+                            href="${escapeHtml(u)}"
                             target="_blank"
                             rel="noopener"
-                            onclick="logProtectedAccess('${escapeHtml(
-                              safeText(
-                                x.Title
-                              )
-                            )}')"
+                            onclick="logProtectedAccess(${inlineJsArg(safeText(x.Title))})"
                             class="inline-flex mt-4 bg-slate-900 text-white px-4 py-2 rounded-xl text-xs font-bold"
                           >
                             Buka Dokumen
@@ -8139,7 +8195,7 @@ async function openHelpCenter() {
    modal.classList.remove('hidden');
    setTimeout(() => {
       modal.classList.remove('opacity-0');
-      content.classList.remove('scale-95');
+      if (content) content.classList.remove('scale-95');
    }, 10);
 
    body.innerHTML = '<div class="col-span-1 md:col-span-3 text-center text-slate-500 py-12"><i class="fas fa-spinner fa-spin text-4xl mb-3 text-blue-500"></i><p class="font-semibold text-sm">Menyinkronkan data panduan...</p></div>';
@@ -8148,7 +8204,7 @@ async function openHelpCenter() {
       const res = await getCachedData('Bantuan');
       
       // Filter hanya yang berstatus aktif/publish
-      globalHelpData = (res.data || []).filter(x => !x.Status || x.Status === 'publish' || x.Status === 'active');
+      globalHelpData = (res.data || []).filter(isRecordPublished);
 
       renderHelpItems(globalHelpData);
 
@@ -8175,7 +8231,7 @@ function renderHelpItems(data) {
 
       html += `
          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-lg transition-all duration-300 overflow-hidden flex flex-col group h-full">
-            ${imgUrl ? `<div class="h-40 w-full overflow-hidden bg-slate-100 shrink-0 border-b border-slate-100"><img src="${imgUrl}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"></div>` : ''}
+            ${imgUrl ? `<div class="h-40 w-full overflow-hidden bg-slate-100 shrink-0 border-b border-slate-100"><img src="${escapeHtml(imgUrl)}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"></div>` : ''}
             <div class="p-5 flex-1 flex flex-col">
                <div class="inline-block px-3 py-1 bg-blue-50 text-blue-600 rounded-lg text-[10px] font-black tracking-wider uppercase mb-3 self-start border border-blue-100">${escapeHtml(kategori)}</div>
                <h3 class="font-extrabold text-slate-900 text-lg mb-3 leading-tight group-hover:text-blue-600 transition-colors">${escapeHtml(judul)}</h3>
@@ -8207,7 +8263,7 @@ function closeHelpCenter() {
    if (!modal) return;
 
    modal.classList.add('opacity-0');
-   content.classList.add('scale-95');
+   if (content) content.classList.add('scale-95');
    setTimeout(() => {
       modal.classList.add('hidden');
    }, 300);
@@ -8226,18 +8282,18 @@ async function refreshManual(btnEl) {
     try {
         if (!navigator.onLine) throw new Error("NETWORK_OFFLINE");
 
-        // Hapus cache agar permintaan berikutnya mengambil data terbaru dari Firebase.
+        // Hapus cache agar permintaan berikutnya mengambil data terbaru dari Spreadsheet.
         memoryCache = {};
         pendingRequests = {};
         cacheTimestamps = {};
 
         await refreshCurrentData(false);
-        showToast("Data berhasil diperbarui dari Firebase!", "success");
+        showToast("Data berhasil diperbarui dari Spreadsheet!", "success");
     } catch (error) {
         if (!navigator.onLine || error.message === "NETWORK_OFFLINE") {
             showToast("Gagal memuat data. Silahkan cek internet Anda.", "error");
         } else {
-            showToast(error.message || "Data gagal diperbarui dari Firebase.", "error");
+            showToast(error.message || "Data gagal diperbarui dari Spreadsheet.", "error");
         }
     } finally {
         icons.forEach(i => i.classList.remove('fa-spin'));
@@ -8294,6 +8350,7 @@ async function refreshCurrentData(isSilent = false) {
                 invalidateCache('Visitor_Attendance'); 
                 invalidateCache('Users'); 
                 invalidateCache('System_Logs');
+                invalidateCache('Visitor_Consents');
                 if (typeof renderAdminDashboardStats === 'function') await renderAdminDashboardStats();
             } else if (String(activeModule || '').startsWith('admin-section:')) {
                 await openAdminSection(activeAdminSection);
@@ -8345,14 +8402,25 @@ async function refreshCurrentData(isSilent = false) {
 
     // D. VIEW PUBLIK
     else if (vPublic && !vPublic.classList.contains('hidden')) {
+        const visibleSecEl = document.querySelector('#view-public .pub-sec:not(.hidden)');
         const activeBtn = document.querySelector('.nav-btn.active, .footer-nav-icon.active');
-        let sec = 'home';
-        if (activeBtn) sec = activeBtn.getAttribute('data-sec') || 'home';
+        let sec = visibleSecEl?.id?.replace(/^pub-sec-/, '') || activeBtn?.getAttribute('data-sec') || currentPublicSection || 'home';
 
         if (sec === 'profile') {
             const activeVisitorTab = document.querySelector('#pub-sec-profile .v-btn.bg-blue-50, #pub-sec-profile .v-btn.active');
+            const vtab = activeVisitorTab?.getAttribute('data-vtab') || 'profile';
+            if (vtab === 'dash') { invalidateCache('Visitor_Attendance'); invalidateCache('Users'); }
+            else if (vtab === 'notif' || vtab === 'message') { invalidateCache('Notifications'); invalidateCache('Live_Chat'); }
+            else if (vtab === 'activity' || vtab === 'download') { invalidateCache('System_Logs'); }
+            else if (vtab === 'documents') { invalidateCache('Documents'); }
+            else if (vtab === 'bookmark' || vtab === 'favorite') {
+              invalidateCache('Bookmarks');
+              invalidateCache('Portfolio');
+              invalidateCache('Blog');
+              invalidateCache('Gallery');
+            }
             if (activeVisitorTab && typeof switchVisitorTab === 'function') {
-                await switchVisitorTab(activeVisitorTab.getAttribute('data-vtab') || 'profile', isSilent);
+                await switchVisitorTab(vtab, isSilent);
             } else if (typeof renderPublicProfile === 'function') {
                 renderPublicProfile();
             }
@@ -8392,8 +8460,12 @@ async function refreshCurrentData(isSilent = false) {
             invalidateCache('Home');
             invalidateCache('Visitor_Attendance');
             invalidateCache('Users');
+        } else if (sec === 'portfolio') {
+            invalidateCache('Portfolio');
+            invalidateCache('Career_Timeline');
         } else if (sec === 'chat' || sec === 'contact') {
             invalidateCache('Contact');
+            invalidateCache('Live_Chat');
         } else {
             invalidateCache(sheetMap[sec] || 'Home');
         }
@@ -8478,7 +8550,7 @@ function buildAccordionList(dataArray, type) {
            html += `
                <div class="p-3 hover:bg-blue-50/50 transition-colors flex justify-between items-center gap-3 pl-6">
                    <div class="flex items-center gap-3 overflow-hidden">
-                       <div class="h-8 w-8 rounded-full ${colorIkon} flex items-center justify-center font-bold text-xs shrink-0">${nama.charAt(0).toUpperCase()}</div>
+                       <div class="h-8 w-8 rounded-full ${colorIkon} flex items-center justify-center font-bold text-xs shrink-0">${escapeHtml(String(nama).charAt(0).toUpperCase())}</div>
                        <div class="truncate">
                            <h4 class="font-bold text-slate-800 text-xs truncate">${escapeHtml(nama)}</h4>
                            <p class="text-[10px] text-slate-500 truncate">${escapeHtml(detail)}</p>
@@ -8507,7 +8579,8 @@ async function renderAdminDashboardStats() {
   const welcomePanel = document.getElementById('welcome-panel');
   document.getElementById('admin-live-chat-panel')?.remove();
   if (tablePanel) tablePanel.classList.add('hidden');
-  if (welcomePanel) welcomePanel.classList.remove('hidden');
+  if (!welcomePanel) return;
+  welcomePanel.classList.remove('hidden');
 
   if (welcomePanel) {
       welcomePanel.innerHTML = `
@@ -8615,16 +8688,18 @@ async function renderDynamicFooter() {
 
     try {
     const [contactResult, homeResult, socialResult] = await Promise.allSettled([
-      getCachedData('Contact', true),
+      getCachedData('Contact'),
       getCachedData('Home'),
-      getCachedData('Dynamic_Menu', true)
+      getCachedData('Dynamic_Menu')
     ]);
     if (contactResult.status === 'rejected') throw contactResult.reason;
 
     const contacts = contactResult.value.data || [];
-    const contact = contacts.find(row => row.Status === 'publish' || row.Status === 'active') || contacts[0] || {};
+    const contact = contacts.find(isRecordPublished) || contacts[0] || {};
     const homes = homeResult.status === 'fulfilled' ? homeResult.value.data || [] : [];
-    const home = homes.find(row => row.Status === 'publish' || row.Status === 'active') || homes[0] || {};
+    const home = homes.find(isRecordPublished) || homes[0] || {};
+    const footerYear = document.getElementById('footer-year');
+    if (footerYear) footerYear.textContent = String(new Date().getFullYear());
     const socialRows = socialResult.status === 'fulfilled' ? socialResult.value.data || [] : [];
     const socialRecords = new Map();
     socialRows.forEach(row => {
@@ -8795,11 +8870,11 @@ function getChatIdentity() {
 function buildChatUI(roleContext) {
     const adminRooms = roleContext === 'admin' ? '<div id="admin-visitor-rooms" class="flex flex-col"></div>' : '';
     const stdRooms = roleContext !== 'admin' ? `
-        <button onclick="switchChatRoom('Global')" class="w-full p-3 md:p-4 flex items-center gap-3 hover:bg-slate-50 border-b border-slate-100 transition-colors text-left chat-room-btn active bg-emerald-50" id="room-btn-Global">
+        <button onclick="switchChatRoom('Global')" data-chat-room="Global" class="w-full p-3 md:p-4 flex items-center gap-3 hover:bg-slate-50 border-b border-slate-100 transition-colors text-left chat-room-btn active bg-emerald-50" id="room-btn-Global">
             <div class="w-10 h-10 md:w-12 md:h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0 text-lg md:text-xl"><i class="fas fa-globe"></i></div>
             <div class="hidden md:block overflow-hidden"><h4 class="font-bold text-sm text-slate-800 truncate">Global Publik</h4><p class="text-[10px] text-slate-500 truncate">Grup Semua Orang</p></div>
         </button>
-        <button onclick="switchChatRoom('Admin')" class="w-full p-3 md:p-4 flex items-center gap-3 hover:bg-slate-50 border-b border-slate-100 transition-colors text-left chat-room-btn" id="room-btn-Admin">
+        <button onclick="switchChatRoom('Admin')" data-chat-room="Admin" class="w-full p-3 md:p-4 flex items-center gap-3 hover:bg-slate-50 border-b border-slate-100 transition-colors text-left chat-room-btn" id="room-btn-Admin">
             <div class="w-10 h-10 md:w-12 md:h-12 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center shrink-0 text-lg md:text-xl"><i class="fas fa-user-shield"></i></div>
             <div class="hidden md:block overflow-hidden"><h4 class="font-bold text-sm text-slate-800 truncate">Admin Support</h4><p class="text-[10px] text-slate-500 truncate">Hubungi Admin</p></div>
         </button>
@@ -8840,9 +8915,11 @@ function buildChatUI(roleContext) {
 function switchChatRoom(room) {
     activeChatRoom = room;
     document.querySelectorAll('.chat-layout').forEach(layout => layout.classList.remove('show-chat-rooms'));
-    document.querySelectorAll('.chat-room-btn').forEach(btn => btn.classList.remove('bg-emerald-50', 'active'));
-    const activeBtn = document.getElementById('room-btn-' + room);
-    if (activeBtn) activeBtn.classList.add('bg-emerald-50', 'active');
+    document.querySelectorAll('.chat-room-btn').forEach(btn => {
+        const isCurrent = btn.dataset.chatRoom === room;
+        btn.classList.toggle('bg-emerald-50', isCurrent);
+        btn.classList.toggle('active', isCurrent);
+    });
 
     const title = document.getElementById('chat-header-title');
     const icon = document.getElementById('chat-header-icon');
@@ -8873,12 +8950,16 @@ async function renderAdminChatRooms() {
     const res = await getCachedData('Users', false);
     const visitors = (res.data || []).filter(u => u.Role !== 'SuperAdmin');
     
-    container.innerHTML = visitors.map(v => `
-        <button onclick="switchChatRoom('${v.FullName}')" class="w-full p-3 md:p-4 flex items-center gap-3 hover:bg-slate-50 border-b border-slate-100 transition-colors text-left chat-room-btn" id="room-btn-${v.FullName}">
-            <div class="w-10 h-10 md:w-12 md:h-12 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0 text-lg md:text-xl font-black">${v.FullName.charAt(0)}</div>
-            <div class="hidden md:block overflow-hidden"><h4 class="font-bold text-sm text-slate-800 truncate">${v.FullName}</h4><p class="text-[10px] text-slate-500 truncate">ID: ${v.UserID}</p></div>
-        </button>
-    `).join('');
+    container.innerHTML = visitors.map(v => {
+        const displayName = safeText(v.FullName || v.Username, 'Visitor');
+        const userId = safeText(v.UserID, '-');
+        const initial = displayName.charAt(0).toUpperCase();
+        return `
+        <button onclick="switchChatRoom(this.dataset.chatRoom)" data-chat-room="${escapeHtml(displayName)}" class="w-full p-3 md:p-4 flex items-center gap-3 hover:bg-slate-50 border-b border-slate-100 transition-colors text-left chat-room-btn">
+            <div class="w-10 h-10 md:w-12 md:h-12 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0 text-lg md:text-xl font-black">${escapeHtml(initial)}</div>
+            <div class="hidden md:block overflow-hidden"><h4 class="font-bold text-sm text-slate-800 truncate">${escapeHtml(displayName)}</h4><p class="text-[10px] text-slate-500 truncate">ID: ${escapeHtml(userId)}</p></div>
+        </button>`;
+    }).join('');
 }
 
 async function syncChatMessages() {
@@ -8896,7 +8977,7 @@ async function syncChatMessages() {
             if (identity.Role === 'SuperAdmin') filteredChats = allChats.filter(c => c.Room === 'Admin');
             else filteredChats = allChats.filter(c => c.Room === 'Admin' && (c.Sender_Name === identity.FullName || c.Sender_ID === identity.UserID || c.Sender_Email === identity.Email || c.Sender_Name === 'Admin Support'));
         } else {
-            const selectedVisitor = (memoryCache.Users?.data || []).find(user => user.FullName === activeChatRoom);
+            const selectedVisitor = (memoryCache.Users?.data || []).find(user => safeText(user.FullName || user.Username, 'Visitor') === activeChatRoom);
             filteredChats = allChats.filter(c =>
                 c.Room === activeChatRoom ||
                 ((c.Sender_Name === activeChatRoom || c.Sender_ID === activeChatRoom || c.Sender_Email === activeChatRoom) && c.Room === 'Admin') ||
@@ -8921,7 +9002,11 @@ function renderChatBubbles(chats) {
         let isMe = false;
         if (identity.Role === 'SuperAdmin' && c.Sender_Role === 'SuperAdmin') isMe = true;
         else if (c.Sender_Name === identity.FullName || c.Sender_ID === identity.UserID || c.Sender_Email === identity.Email) isMe = true;
-        const time = String(c.Timestamp || '').split(' ')[1] || '';
+        const rawTime = String(c.Timestamp || '');
+        const isoTimeMatch = rawTime.match(/T(\d{2}:\d{2})/);
+        const time = rawTime.includes(' ')
+          ? (rawTime.split(' ')[1] || '')
+          : (isoTimeMatch ? isoTimeMatch[1] : '');
         const chatIdField = memoryCache.Live_Chat?.headers?.[0] || 'ChatID';
         const chatId = safeText(c[chatIdField] || c.ChatID || c.MessageID || c.ID, '');
         const adminActions = identity.Role === 'SuperAdmin' && chatId
@@ -8929,10 +9014,10 @@ function renderChatBubbles(chats) {
           : '';
 
         if (isMe) {
-            return `<div class="flex justify-end mb-2 animate-fade-in"><div class="max-w-[85%] md:max-w-[75%] bg-emerald-100 text-slate-800 p-3 rounded-2xl rounded-tr-sm shadow-sm border border-emerald-200"><p class="text-[13px] leading-relaxed break-words">${escapeHtml(c.Message)}</p><p class="text-[9px] text-emerald-600 text-right mt-1 font-bold">${time} <i class="fas fa-check-double ml-1"></i>${adminActions}</p></div></div>`;
+            return `<div class="flex justify-end mb-2 animate-fade-in"><div class="max-w-[85%] md:max-w-[75%] bg-emerald-100 text-slate-800 p-3 rounded-2xl rounded-tr-sm shadow-sm border border-emerald-200"><p class="text-[13px] leading-relaxed break-words">${escapeHtml(c.Message)}</p><p class="text-[9px] text-emerald-600 text-right mt-1 font-bold">${escapeHtml(time)} <i class="fas fa-check-double ml-1"></i>${adminActions}</p></div></div>`;
         } else {
             const isSenderAdmin = c.Sender_Role === 'SuperAdmin';
-            return `<div class="flex justify-start mb-2 animate-fade-in"><div class="max-w-[85%] md:max-w-[75%] bg-white text-slate-800 p-3 rounded-2xl rounded-tl-sm shadow-sm border border-slate-200"><p class="text-[10px] font-black ${isSenderAdmin ? 'text-blue-600' : 'text-emerald-600'} mb-1">${escapeHtml(c.Sender_Name)} ${isSenderAdmin ? '<i class="fas fa-certificate text-[8px] text-blue-500"></i>' : ''}</p><p class="text-[13px] leading-relaxed break-words">${escapeHtml(c.Message)}</p><p class="text-[9px] text-slate-400 text-right mt-1 font-bold">${time}${adminActions}</p></div></div>`;
+            return `<div class="flex justify-start mb-2 animate-fade-in"><div class="max-w-[85%] md:max-w-[75%] bg-white text-slate-800 p-3 rounded-2xl rounded-tl-sm shadow-sm border border-slate-200"><p class="text-[10px] font-black ${isSenderAdmin ? 'text-blue-600' : 'text-emerald-600'} mb-1">${escapeHtml(c.Sender_Name)} ${isSenderAdmin ? '<i class="fas fa-certificate text-[8px] text-blue-500"></i>' : ''}</p><p class="text-[13px] leading-relaxed break-words">${escapeHtml(c.Message)}</p><p class="text-[9px] text-slate-400 text-right mt-1 font-bold">${escapeHtml(time)}${adminActions}</p></div></div>`;
         }
     }).join('');
 
@@ -9012,7 +9097,7 @@ async function sendChatMessage() {
     let targetRoom = activeChatRoom;
     if (identity.Role === 'SuperAdmin' && activeChatRoom !== 'Global' && activeChatRoom !== 'Admin') targetRoom = 'Admin';
     const recipient = identity.Role === 'SuperAdmin' && targetRoom === 'Admin'
-        ? (memoryCache.Users?.data || []).find(user => user.FullName === activeChatRoom)
+        ? (memoryCache.Users?.data || []).find(user => safeText(user.FullName || user.Username, 'Visitor') === activeChatRoom)
         : null;
 
     try {
