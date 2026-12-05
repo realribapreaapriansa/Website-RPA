@@ -241,13 +241,13 @@ a[href]:focus-visible,
         display: flex;
     }
 
-    #chat-room-list > button {
+    #chat-room-list .chat-room-btn {
         min-height: 68px;
         justify-content: flex-start;
         padding: 12px 16px;
     }
 
-    #chat-room-list > button > div:last-child {
+    #chat-room-list .chat-room-btn > div:last-child {
         display: block;
     }
 }

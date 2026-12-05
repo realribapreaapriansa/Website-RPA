@@ -232,13 +232,13 @@ function getFooterCooperationGroups(rows = []) {
     const group = groups.get(parts.key) || {
       key: parts.key,
       name: safeText(row.Label, 'Perusahaan'),
-      logoUrl: safeUrl(row.Icon),
+      logoUrl: safeImageUrl(row.Icon),
       position: Number(row.Position || 0),
       mouUrl: '',
       websiteUrl: ''
     };
     group.name = safeText(row.Label, group.name);
-    group.logoUrl = safeUrl(row.Icon) || group.logoUrl;
+    group.logoUrl = safeImageUrl(row.Icon) || group.logoUrl;
     group.position = Math.min(group.position || Number(row.Position || 0), Number(row.Position || 0));
     group[parts.type === 'mou' ? 'mouUrl' : 'websiteUrl'] = url;
     groups.set(parts.key, group);
@@ -435,20 +435,26 @@ function applyWebBranding(data) {
     }
     fontStylesheet.href = fontUrl;
   }
-  if (activeSettings.Favicon_URL) {
+  const faviconUrl = safeImageUrl(activeSettings.Favicon_URL);
+  if (faviconUrl) {
      let favicon = document.getElementById('dynamic-favicon');
-     if (favicon) { favicon.href = activeSettings.Favicon_URL; }
+     if (favicon) { favicon.href = faviconUrl; }
      else {
         favicon = document.createElement('link');
         favicon.id = 'dynamic-favicon';
         favicon.rel = 'icon';
-        favicon.href = activeSettings.Favicon_URL;
+        favicon.href = faviconUrl;
         document.head.appendChild(favicon);
      }
   }
-  if (activeSettings.Logo_URL) {
+  const logoUrl = safeImageUrl(activeSettings.Logo_URL);
+  if (logoUrl) {
      document.querySelectorAll('.dynamic-logo-img').forEach(img => {
-        img.src = activeSettings.Logo_URL;
+        img.src = logoUrl;
+        img.onerror = () => {
+           img.classList.add('hidden');
+           document.querySelectorAll('.dynamic-logo-placeholder').forEach(element => element.classList.remove('hidden'));
+        };
         img.classList.remove('hidden');
      });
      document.querySelectorAll('.dynamic-logo-placeholder').forEach(el => el.classList.add('hidden'));

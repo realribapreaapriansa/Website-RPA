@@ -28,7 +28,7 @@ function openModalInput(row = null) {
 
     const v = row && row[col] != null ? String(row[col]) : '';
     const safe = escapeHtml(v);
-    const safeImgSrc = escapeHtml(safeUrl(v));
+    const safeImgSrc = escapeHtml(isImage ? safeImageUrl(v) : safeUrl(v));
     const span = isMedia || long ? 'md:col-span-2' : 'col-span-1';
 
     if (isVideo) {
@@ -99,7 +99,7 @@ function autoConvertDriveLink(inputEl) {
 
     const prevEl = document.getElementById(inputEl.id.replace('inp-', 'prev-'));
     if (prevEl) {
-        const previewUrl = safeUrl(inputEl.value);
+        const previewUrl = prevEl.tagName === 'IMG' ? safeImageUrl(inputEl.value) : safeUrl(inputEl.value);
         if (prevEl.tagName === 'IMG') {
             if (previewUrl) {
                 prevEl.src = previewUrl;

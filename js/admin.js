@@ -198,7 +198,7 @@ function renderAdminVisitorAccountPreview(index) {
 
   const name = safeText(user.FullName || user.Nama || user.Username, 'Visitor');
   const email = safeText(user.Email, '-');
-  const image = safeUrl(user.Profile_Image_URL || user.Avatar_URL || user.Photo_URL || user.Foto_URL);
+  const image = safeImageUrl(user.Profile_Image_URL || user.Avatar_URL || user.Photo_URL || user.Foto_URL);
   const fields = [
     ['Nama Lengkap', name],
     ['Email', email],
@@ -211,7 +211,7 @@ function renderAdminVisitorAccountPreview(index) {
 
   target.innerHTML = `<article class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
     <div class="flex flex-col items-center gap-4 bg-gradient-to-r from-blue-600 to-indigo-600 p-6 text-center text-white sm:flex-row sm:text-left">
-      ${image ? `<img src="${escapeHtml(image)}" alt="Foto profil ${escapeHtml(name)}" class="h-20 w-20 rounded-2xl border-2 border-white/50 bg-white object-cover">` : `<span class="flex h-20 w-20 items-center justify-center rounded-2xl bg-white/15 text-3xl font-black">${escapeHtml(name.charAt(0).toUpperCase())}</span>`}
+      ${image ? `<img src="${escapeHtml(image)}" alt="Foto profil ${escapeHtml(name)}" onerror="this.style.display='none'" class="h-20 w-20 rounded-2xl border-2 border-white/50 bg-white object-cover">` : `<span class="flex h-20 w-20 items-center justify-center rounded-2xl bg-white/15 text-3xl font-black">${escapeHtml(name.charAt(0).toUpperCase())}</span>`}
       <div><p class="text-xs font-bold uppercase tracking-wider text-blue-100">Akun Visitor</p><h3 class="mt-1 text-2xl font-black">${escapeHtml(name)}</h3><p class="mt-1 text-sm text-blue-100">${escapeHtml(email)}</p></div>
     </div>
     <div class="grid grid-cols-1 gap-3 p-5 sm:grid-cols-2 sm:p-7">${fields.map(([label, value]) => `<div class="rounded-xl bg-slate-50 p-4"><p class="text-[10px] font-black uppercase tracking-wider text-slate-400">${escapeHtml(label)}</p><p class="mt-1 break-words text-sm font-bold text-slate-800">${escapeHtml(value)}</p></div>`).join('')}</div>
@@ -570,19 +570,15 @@ async function loadAdminModule(sheetName, force = false) {
       chatPanel.innerHTML = buildChatUI('admin');
       tablePanel.parentNode.appendChild(chatPanel);
       
-      activeChatRoom = '';
+      activeChatRoom = GLOBAL_CHAT_ROOM;
       if (typeof renderAdminChatRooms === 'function') {
         try {
           await renderAdminChatRooms();
-          const firstContact = adminChatContacts[0];
-          if (firstContact) switchChatRoom(firstContact.room);
-          else {
-            const messages = document.getElementById('chat-messages-container');
-            if (messages) messages.innerHTML = '<div class="text-center text-slate-400 text-xs my-auto">Belum ada kontak buku tamu untuk memulai chat pribadi.</div>';
-          }
+          switchChatRoom(GLOBAL_CHAT_ROOM);
         } catch (error) {
           console.error('Gagal memuat kontak chat:', error);
           showToast(error.message || 'Kontak chat gagal dimuat.', 'error');
+          switchChatRoom(GLOBAL_CHAT_ROOM);
         }
       }
       if (typeof chatSyncTimer !== 'undefined' && chatSyncTimer) clearInterval(chatSyncTimer);

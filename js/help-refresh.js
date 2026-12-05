@@ -43,14 +43,14 @@ function renderHelpItems(data) {
 
    let html = '';
    data.forEach((item) => {
-      const imgUrl = safeUrl(item.Image_URL);
+      const imgUrl = safeImageUrl(item.Image_URL);
       const kategori = safeText(item.Kategori, 'Umum');
       const judul = safeText(item.Judul, 'Panduan');
       const konten = safeText(item.Konten, '');
 
       html += `
          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-lg transition-all duration-300 overflow-hidden flex flex-col group h-full">
-            ${imgUrl ? `<div class="h-40 w-full overflow-hidden bg-slate-100 shrink-0 border-b border-slate-100"><img src="${escapeHtml(imgUrl)}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"></div>` : ''}
+            ${imgUrl ? `<div class="h-40 w-full overflow-hidden bg-slate-100 shrink-0 border-b border-slate-100"><img src="${escapeHtml(imgUrl)}" onerror="this.style.display='none'" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" alt=""></div>` : ''}
             <div class="p-5 flex-1 flex flex-col">
                <div class="inline-block px-3 py-1 bg-blue-50 text-blue-600 rounded-lg text-[10px] font-black tracking-wider uppercase mb-3 self-start border border-blue-100">${escapeHtml(kategori)}</div>
                <h3 class="font-extrabold text-slate-900 text-lg mb-3 leading-tight group-hover:text-blue-600 transition-colors">${escapeHtml(judul)}</h3>

@@ -10,9 +10,13 @@ Pastikan Apps Script sudah di-deploy sebagai Web App dan memiliki izin ke Spread
 
 Untuk memeriksa koneksi, buka URL Web App dengan `?action=ping`. Respons yang diharapkan berisi `"status":"success"`.
 
+## Statistik dan gambar
+
+Statistik Home dan dashboard admin mengambil ulang data dari API saat dibuka dan setiap 60 detik selama halaman aktif. URL gambar Google Drive dikonversi ke URL pratinjau; file tetap harus dapat diakses melalui tautan publik. Sinkronisasi ini hanya menyegarkan tampilan frontend, sehingga deployment Apps Script tetap harus terhubung ke Spreadsheet dan tab yang benar. Source Apps Script tidak tersedia di repository ini.
+
 ## Chat pribadi
 
-Frontend mengelompokkan percakapan berdasarkan alamat email kontak dan hanya menampilkan percakapan yang sesuai. Namun, perlindungan privasi yang sebenarnya harus diterapkan di Google Apps Script: validasi sesi pengirim dan batasi pembacaan `Live_Chat` berdasarkan kontak/ruang percakapannya sebelum mengirim respons. Kode Apps Script tidak tersedia di repository ini, jadi penyaringan frontend saja tidak dapat mencegah pengguna memeriksa respons API yang berisi pesan lain.
+Frontend menyediakan ruang Global publik, ruang khusus dengan admin, dan ruang anggota-ke-anggota yang dipisahkan per pasangan kontak. Profil chat (nama tampilan dan avatar emoji) disimpan lokal di browser; pesan baru menyertakan profil tersebut. Namun, perlindungan privasi yang sebenarnya harus diterapkan di Google Apps Script: validasi sesi pengirim dan batasi pembacaan `Live_Chat` berdasarkan kontak/ruang percakapannya sebelum mengirim respons. Kode Apps Script tidak tersedia di repository ini, jadi penyaringan frontend saja tidak dapat mencegah pengguna memeriksa respons API yang berisi pesan lain.
 
 ## Struktur frontend
 

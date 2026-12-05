@@ -45,6 +45,23 @@ function safeUrl(v) {
   }
 }
 
+function safeImageUrl(value) {
+  const url = safeUrl(value);
+  if (!url) return '';
+
+  try {
+    const parsedUrl = new URL(url);
+    if (!['drive.google.com', 'docs.google.com', 'drive.usercontent.google.com'].includes(parsedUrl.hostname)) return url;
+    const fileId = parsedUrl.searchParams.get('id') ||
+      parsedUrl.pathname.match(/\/(?:file\/d|d)\/([^/]+)/)?.[1];
+    return fileId
+      ? `https://drive.google.com/uc?export=view&id=${encodeURIComponent(fileId)}`
+      : url;
+  } catch (error) {
+    return '';
+  }
+}
+
 function renderEmpty(
   el,
   msg
@@ -176,10 +193,20 @@ async function renderPublicContent(
    PUBLIC HOME (DENGAN STATISTIK KOMUNITAS BERDASARKAN TANGGAL)
    ================================================================ */
 let publicStatsSnapshot = { attendance: [], accounts: [] };
+let publicStatsSyncTimer = null;
 
 function publicStatsDateKey(item) {
   if (!item || typeof item !== 'object') return 'undated';
-  const rawValue = String(getWaktu(item) || '').trim();
+  const timestamp = getWaktu(item);
+  if (typeof timestamp === 'number' && Number.isFinite(timestamp)) {
+    const date = new Date(timestamp > 100000000000
+      ? timestamp
+      : Date.UTC(1899, 11, 30) + timestamp * 86400000);
+    if (!Number.isNaN(date.getTime())) {
+      return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+    }
+  }
+  const rawValue = String(timestamp || '').trim();
   if (!rawValue || rawValue.toLowerCase() === 'tanpa tanggal') return 'undated';
 
   const iso = rawValue.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
@@ -286,6 +313,7 @@ function renderPublicStatsItems(rows, kind) {
 function showPublicStatsDetails(dateKey) {
   const panel = document.getElementById('public-stats-details');
   if (!panel) return;
+  panel.dataset.date = dateKey;
   const attendance = publicStatsSnapshot.attendance.filter(item => publicStatsDateKey(item) === dateKey);
   const accounts = publicStatsSnapshot.accounts.filter(item => publicStatsDateKey(item) === dateKey);
   const dateLabel = publicStatsDateLabel(dateKey, true);
@@ -295,10 +323,69 @@ function showPublicStatsDetails(dateKey) {
 
 function resetPublicStatsDetails() {
   const panel = document.getElementById('public-stats-details');
-  if (panel) panel.innerHTML = '<p class="text-sm text-slate-500">Pilih salah satu batang untuk membuka Riwayat Tamu dan Registrasi Akun pada tanggal tersebut.</p>';
+  if (panel) {
+    delete panel.dataset.date;
+    panel.innerHTML = '<p class="text-sm text-slate-500">Pilih salah satu batang untuk membuka Riwayat Tamu dan Registrasi Akun pada tanggal tersebut.</p>';
+  }
+}
+
+async function refreshPublicHomeStats() {
+  const [attResult, usersResult] = await Promise.allSettled([
+    getCachedData('Visitor_Attendance', true),
+    getCachedData('Users', true)
+  ]);
+  if (attResult.status === 'rejected' && usersResult.status === 'rejected') {
+    throw new Error('Data buku tamu dan akun Visitor tidak dapat dimuat.');
+  }
+
+  const attendance = attResult.status === 'fulfilled'
+    ? [...(Array.isArray(attResult.value.data) ? attResult.value.data : [])].filter(Boolean).reverse()
+    : [];
+  const accounts = usersResult.status === 'fulfilled'
+    ? [...(Array.isArray(usersResult.value.data) ? usersResult.value.data : [])]
+      .filter(user => user && String(user.Role || '').toLowerCase() !== 'superadmin')
+      .reverse()
+    : [];
+  publicStatsSnapshot = { attendance, accounts };
+
+  const statsContainer = document.getElementById('public-stats-container');
+  if (!statsContainer) return;
+  const selectedDate = statsContainer.querySelector('#public-stats-details')?.dataset.date;
+  const failedSources = [
+    attResult.status === 'rejected' ? 'Buku Tamu' : '',
+    usersResult.status === 'rejected' ? 'Akun Visitor' : ''
+  ].filter(Boolean);
+  const warning = failedSources.length
+    ? `<p class="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-800">Sebagian statistik tidak dapat dimuat: ${escapeHtml(failedSources.join(', '))}.</p>`
+    : '';
+  statsContainer.innerHTML = warning + buildPublicStatsDashboard(attendance, accounts);
+  const selectedDateStillExists = selectedDate &&
+    [...attendance, ...accounts].some(item => publicStatsDateKey(item) === selectedDate);
+  if (selectedDateStillExists) showPublicStatsDetails(selectedDate);
+}
+
+function schedulePublicHomeStatsSync() {
+  if (publicStatsSyncTimer) clearInterval(publicStatsSyncTimer);
+  if (currentPublicSection !== 'home') {
+    publicStatsSyncTimer = null;
+    return;
+  }
+  publicStatsSyncTimer = setInterval(() => {
+    if (currentPublicSection !== 'home') {
+      clearInterval(publicStatsSyncTimer);
+      publicStatsSyncTimer = null;
+      return;
+    }
+    if (document.visibilityState !== 'visible') return;
+    refreshPublicHomeStats().catch(error => console.error('Gagal menyinkronkan statistik publik:', error));
+  }, 60000);
 }
 
 async function renderPublicHome(r) {
+  if (publicStatsSyncTimer) {
+    clearInterval(publicStatsSyncTimer);
+    publicStatsSyncTimer = null;
+  }
   const e = document.getElementById('public-home-content');
   if (!e) return;
 
@@ -309,8 +396,8 @@ async function renderPublicHome(r) {
     return;
   }
 
-  const img = safeUrl(x.HeroImage_URL);
-  const htmlHero = `<div class="bg-white rounded-3xl p-8 md:p-14 shadow-sm border border-slate-200 flex flex-col md:flex-row items-center gap-10">${img ? `<img src="${escapeHtml(img)}" class="w-36 h-36 md:w-52 md:h-52 rounded-full object-cover shadow-xl border-4 border-white">` : ''}<div class="text-center md:text-left flex-1"><h1 class="text-3xl md:text-5xl font-black text-slate-900 leading-tight">${escapeHtml(safeText(x.Title))}</h1><p class="text-blue-600 font-bold mt-3">${escapeHtml(safeText(x.Subtitle))}</p><p class="text-slate-500 mt-4 max-w-2xl text-sm md:text-base leading-relaxed whitespace-pre-line">${escapeHtml(safeText(x.Description))}</p></div></div>`;
+  const img = safeImageUrl(x.HeroImage_URL || x.Hero_Image_URL || x.Hero_URL || x.Image_URL || x.ImageURL || x.CoverImage_URL);
+  const htmlHero = `<div class="bg-white rounded-3xl p-8 md:p-14 shadow-sm border border-slate-200 flex flex-col md:flex-row items-center gap-10">${img ? `<img src="${escapeHtml(img)}" onerror="this.style.display='none'" class="w-36 h-36 md:w-52 md:h-52 rounded-full object-cover shadow-xl border-4 border-white" alt="">` : ''}<div class="text-center md:text-left flex-1"><h1 class="text-3xl md:text-5xl font-black text-slate-900 leading-tight">${escapeHtml(safeText(x.Title))}</h1><p class="text-blue-600 font-bold mt-3">${escapeHtml(safeText(x.Subtitle))}</p><p class="text-slate-500 mt-4 max-w-2xl text-sm md:text-base leading-relaxed whitespace-pre-line">${escapeHtml(safeText(x.Description))}</p></div></div>`;
   const visitorWelcome = currentUser
     ? `<div class="bg-slate-900 rounded-3xl p-5 sm:p-6 text-white shadow-lg flex items-center gap-4"><span class="w-12 h-12 rounded-2xl bg-white/10 text-blue-300 flex items-center justify-center text-xl shrink-0"><i class="fas fa-user"></i></span><div class="min-w-0"><p class="text-xs uppercase tracking-wider text-slate-400 font-bold">Dashboard Visitor</p><h2 class="font-black text-lg truncate">Halo, ${escapeHtml(safeText(currentUser.FullName, 'Visitor'))}</h2><p class="text-sm text-slate-400 truncate">${escapeHtml(safeText(currentUser.Email))}</p></div></div>`
     : '';
@@ -326,41 +413,16 @@ async function renderPublicHome(r) {
   e.className = 'flex flex-col gap-6 animate-fade-in w-full';
   e.innerHTML = visitorWelcome + htmlHero + quickAccess + `<div id="public-stats-container" class="mt-6 w-full"><div class="text-center text-slate-500 text-sm py-12 bg-white rounded-3xl border shadow-sm"><i class="fas fa-spinner fa-spin text-3xl mb-3 text-blue-500"></i><br>Menarik Data Komunitas...</div></div>`;
 
+  if (currentPublicSection !== 'home') return;
+
   try {
-    const [attResult, usersResult] = await Promise.allSettled([
-      getCachedData('Visitor_Attendance'),
-      getCachedData('Users')
-    ]);
-    if (attResult.status === 'rejected' && usersResult.status === 'rejected') {
-      throw new Error('Data buku tamu dan akun Visitor tidak dapat dimuat.');
-    }
-
-    const dataTamu = attResult.status === 'fulfilled'
-      ? [...(Array.isArray(attResult.value.data) ? attResult.value.data : [])].filter(Boolean).reverse()
-      : [];
-    const dataUsers = usersResult.status === 'fulfilled'
-      ? [...(Array.isArray(usersResult.value.data) ? usersResult.value.data : [])]
-        .filter(user => user && String(user.Role || '').toLowerCase() !== 'superadmin')
-        .reverse()
-      : [];
-
-    publicStatsSnapshot = { attendance: dataTamu, accounts: dataUsers };
-    const statsContainer = document.getElementById('public-stats-container');
-    if (statsContainer) {
-      const failedSources = [
-        attResult.status === 'rejected' ? 'Buku Tamu' : '',
-        usersResult.status === 'rejected' ? 'Akun Visitor' : ''
-      ].filter(Boolean);
-      const warning = failedSources.length
-        ? `<p class="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-800">Sebagian statistik tidak dapat dimuat: ${escapeHtml(failedSources.join(', '))}.</p>`
-        : '';
-      statsContainer.innerHTML = warning + buildPublicStatsDashboard(dataTamu, dataUsers);
-    }
+    await refreshPublicHomeStats();
   } catch (err) {
     console.error('Gagal memuat statistik pengunjung:', err);
     const statsContainer = document.getElementById('public-stats-container');
     if (statsContainer) statsContainer.innerHTML = '<div class="p-4 text-center text-rose-500 text-sm bg-rose-50 rounded-2xl">Gagal memuat data statistik.</div>';
   }
+  schedulePublicHomeStatsSync();
 }
 
 function renderPublicProfile() {
@@ -446,9 +508,9 @@ function renderPublicMedia(item, imageValue, className = '') {
   const videoUrl = explicitVideo || (isVideoMediaUrl(imageOrMedia) ? imageOrMedia : '');
   if (videoUrl) return buildPublicVideoMarkup(videoUrl, className);
 
-  const imageUrl = safeUrl(imageOrMedia);
+  const imageUrl = safeImageUrl(imageOrMedia);
   return imageUrl
-    ? `<img src="${escapeHtml(imageUrl)}" class="${className}" loading="lazy" alt="${escapeHtml(safeText(item.Title, 'Media'))}">`
+    ? `<img src="${escapeHtml(imageUrl)}" class="${className}" loading="lazy" alt="${escapeHtml(safeText(item.Title, 'Media'))}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><div class="${className} public-media-placeholder" style="display:none" aria-hidden="true"><i class="fas fa-image text-3xl"></i></div>`
     : `<div class="${className} public-media-placeholder"><i class="fas fa-photo-film text-3xl"></i></div>`;
 }
 
@@ -1130,21 +1192,22 @@ function renderPublicDocuments(r) {
 }
 
 /* ================================================================
-   CHAT PUBLIK DI BAGIAN KONTEN (TANPA WIDGET MENGAMBANG)
+   CHAT GLOBAL & PRIBADI DI BAGIAN KONTEN
    ================================================================ */
-function renderPublicContact(r) {
+async function renderPublicContact(r) {
     const e = document.getElementById('public-chat-content') || document.getElementById('public-contact-content');
     if (!e) return;
     e.className = 'public-chat-content';
 
     if (!getChatIdentity()) {
-        e.innerHTML = `<div class="public-chat-prompt"><i class="fas fa-comments text-5xl text-emerald-500 mb-4"></i><h2 class="text-xl font-black mb-2 text-slate-800">Chat Pribadi</h2><p class="text-sm text-slate-500 mb-5">Isi buku tamu terlebih dahulu untuk mendapatkan kontak chat pribadi dengan admin.</p><button onclick="navigateTo('attendance')" class="bg-emerald-500 hover:bg-emerald-600 text-white px-5 py-3 rounded-xl font-bold text-sm shadow-lg">Isi Buku Tamu</button></div>`;
+        e.innerHTML = `<div class="public-chat-prompt"><i class="fas fa-comments text-5xl text-emerald-500 mb-4"></i><h2 class="text-xl font-black mb-2 text-slate-800">Chat Global &amp; Pribadi</h2><p class="text-sm text-slate-500 mb-5">Isi buku tamu untuk bergabung ke chat global dan mendapatkan kontak chat pribadi.</p><button onclick="navigateTo('attendance')" class="bg-emerald-500 hover:bg-emerald-600 text-white px-5 py-3 rounded-xl font-bold text-sm shadow-lg">Isi Buku Tamu</button></div>`;
         return;
     }
     
     e.innerHTML = `<div class="w-full h-full min-h-0">${buildChatUI('public')}</div>`;
-    activeChatRoom = getPrivateChatRoom(getChatIdentity());
+    activeChatRoom = GLOBAL_CHAT_ROOM;
     switchChatRoom(activeChatRoom);
+    await renderMemberChatRooms();
     if (typeof chatSyncTimer !== 'undefined' && chatSyncTimer) clearInterval(chatSyncTimer);
     chatSyncTimer = setInterval(syncChatMessages, 5000);
 }
@@ -1260,7 +1323,7 @@ function renderPublicBanners() {
         x => {
 
           const img =
-            safeUrl(
+            safeImageUrl(
               x.Image_URL
             );
 
@@ -1277,6 +1340,7 @@ function renderPublicBanners() {
                   ? `<img
                       src="${escapeHtml(img)}"
                       alt=""
+                      onerror="this.style.display='none'"
                     >`
                   : ''
               }
@@ -1387,7 +1451,7 @@ function renderPublicPopup() {
   activePopupStorageKey = popupKey;
 
   const img =
-    safeUrl(
+    safeImageUrl(
       active.Image_URL
     );
 
@@ -1417,6 +1481,7 @@ function renderPublicPopup() {
                 src="${escapeHtml(img)}"
                 class="w-full max-h-64 object-cover"
                 alt=""
+                onerror="this.style.display='none'"
               >`
             : ''
         }

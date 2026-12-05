@@ -1,17 +1,51 @@
+const ADMIN_STATS_DATE_FIELDS = new Set([
+   'timestamp', 'waktu', 'tanggal', 'date', 'created', 'createdat', 'createdon',
+   'createddate', 'datecreated', 'registered', 'registeredat', 'registeredon',
+   'registereddate', 'registrationdate', 'registrationat', 'registrationdatetime',
+   'dateregistered', 'signupat', 'signupdate', 'joinedat', 'visitdate',
+   'attendanceat', 'attendanceon', 'tanggaldaftar', 'tanggalpendaftaran',
+   'waktudaftar', 'tanggalregistrasi', 'tanggalregistrasiakun', 'tanggaldibuat',
+   'tanggalmasuk', 'tanggalkunjungan', 'waktukunjungan', 'waktupendaftaran'
+]);
+
 function getWaktu(item) {
    const record = item && typeof item === 'object' ? item : {};
-   return record.Timestamp ||
+   const knownValue = record.Timestamp ||
       record.Waktu ||
       record.Tanggal ||
       record.Date ||
       record.CreatedAt ||
       record.Created_At ||
+      record.CreatedOn ||
+      record.Created_On ||
+      record.CreatedDate ||
+      record.Created_Date ||
       record.RegisteredAt ||
+      record.Registered_At ||
+      record.RegisteredOn ||
+      record.Registered_On ||
+      record.RegisteredDate ||
+      record.Registered_Date ||
       record.RegistrationDate ||
       record.Registration_Date ||
       record.WAKTU ||
       record.TANGGAL ||
-      'Tanpa Tanggal';
+      record.Tanggal_Daftar ||
+      record.Tanggal_Pendaftaran ||
+      record.Tanggal_Registrasi ||
+      record.Tanggal_Dibuat ||
+      record.Tanggal_Masuk ||
+      record.Tanggal_Kunjungan ||
+      record.Waktu_Daftar ||
+      record.Waktu_Pendaftaran ||
+      record.Waktu_Kunjungan;
+   if (knownValue) return knownValue;
+
+   const matchingDateField = Object.entries(record).find(([key, value]) =>
+      ADMIN_STATS_DATE_FIELDS.has(key.toLowerCase().replace(/[^a-z0-9]/g, '')) &&
+      value !== null && value !== undefined && value !== ''
+   );
+   return matchingDateField ? matchingDateField[1] : 'Tanpa Tanggal';
 }
 
 function buildAccordionList(dataArray, type) {
@@ -85,7 +119,26 @@ function buildAccordionList(dataArray, type) {
 /* ================================================================
    ADMIN DASHBOARD UTAMA (STATISTIK LENGKAP & RESPONSIF)
    ================================================================ */
-async function renderAdminDashboardStats() {
+let adminStatsSyncTimer = null;
+
+function scheduleAdminStatsSync() {
+  if (adminStatsSyncTimer) clearTimeout(adminStatsSyncTimer);
+  adminStatsSyncTimer = setTimeout(() => {
+    adminStatsSyncTimer = null;
+    if (activeModule !== 'admin-dash' || activeAdminSection !== 'home') return;
+    if (document.visibilityState !== 'visible') {
+      scheduleAdminStatsSync();
+      return;
+    }
+    renderAdminDashboardStats(true);
+  }, 60000);
+}
+
+async function renderAdminDashboardStats(silentRefresh = false) {
+  if (adminStatsSyncTimer) {
+    clearTimeout(adminStatsSyncTimer);
+    adminStatsSyncTimer = null;
+  }
   stopAdminChatSync();
   activeModule = 'admin-dash';
   activeAdminSection = 'home';
@@ -99,7 +152,7 @@ async function renderAdminDashboardStats() {
   if (!welcomePanel) return;
   welcomePanel.classList.remove('hidden');
 
-  if (welcomePanel) {
+  if (welcomePanel && !silentRefresh) {
       welcomePanel.innerHTML = `
           <div class="w-full py-24 flex flex-col items-center justify-center text-slate-400 animate-pulse bg-white rounded-3xl border border-slate-100 shadow-sm">
               <i class="fas fa-chart-pie fa-spin text-5xl text-indigo-500 mb-4"></i>
@@ -110,10 +163,10 @@ async function renderAdminDashboardStats() {
 
   try {
       const metricResults = await Promise.allSettled([
-          getCachedData('Visitor_Attendance'),
-          getCachedData('Users'),
-          getCachedData('System_Logs'),
-          getCachedData('Visitor_Consents')
+          getCachedData('Visitor_Attendance', true),
+          getCachedData('Users', true),
+          getCachedData('System_Logs', true),
+          getCachedData('Visitor_Consents', true)
       ]);
 
       const [att, users, logs, consentRecords] = metricResults;
@@ -187,11 +240,13 @@ async function renderAdminDashboardStats() {
 
           </div>
       `;
+      scheduleAdminStatsSync();
   } catch (err) {
       console.error('Gagal memuat statistik dashboard admin:', err);
       if (welcomePanel) {
           welcomePanel.innerHTML = '<div class="p-6 bg-rose-50 text-rose-600 font-bold rounded-2xl text-center">Gagal memuat statistik.</div>';
       }
+      scheduleAdminStatsSync();
   }
 }
 
@@ -307,7 +362,7 @@ function renderFooterCooperationLogos(groups) {
 }
 
 function renderFooterProducts(rows) {
-  const chatShortcut = `<button type="button" class="footer-product-icon" data-brand="chat" style="--product-brand-color:#10b981" onclick="switchPublicSection('chat')" aria-label="Chat Pribadi" title="Chat Pribadi"><i class="fas fa-comments" aria-hidden="true"></i></button>`;
+  const chatShortcut = `<button type="button" class="footer-product-icon" data-brand="chat" style="--product-brand-color:#10b981" onclick="switchPublicSection('chat')" aria-label="Chat Global dan Pribadi" title="Chat Global dan Pribadi"><i class="fas fa-comments" aria-hidden="true"></i></button>`;
   const productLinks = (rows || [])
     .filter(record => {
       const key = getFooterProductKey(record.Section);
@@ -320,7 +375,7 @@ function renderFooterProducts(rows) {
     if (!label || !url) return '';
 
     const iconValue = safeText(record.Icon, '');
-    const iconUrl = safeUrl(iconValue);
+    const iconUrl = safeImageUrl(iconValue);
     const iconClass = !iconUrl && /^[a-z0-9\s-]+$/i.test(iconValue) ? iconValue : 'fas fa-box-open';
     const logo = iconUrl
       ? `<img class="footer-product-logo-image" src="${escapeHtml(iconUrl)}" alt="" loading="lazy" onerror="this.classList.add('is-hidden');this.nextElementSibling.classList.remove('is-hidden')"><i class="footer-product-icon-glyph is-hidden fas fa-box-open" aria-hidden="true"></i>`
@@ -374,19 +429,6 @@ function closeFooterCooperation() {
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') closeFooterCooperation();
 });
-
-/* ================================================================
-   PENGGANTIAN VISITOR INBOX MENJADI CHAT
-   ================================================================ */
-// TIMPA fungsi switchVisitorTab bagian `} else if (tab === 'message') {` menjadi ini:
-// (Catatan: Salin ini untuk menimpa kode 'message' di switchVisitorTab Anda)
-// } else if (tab === 'message') {
-//      container.innerHTML = buildChatUI('visitor');
-//      activeChatRoom = 'Admin';
-//      switchChatRoom('Admin');
-//      if (typeof chatSyncTimer !== 'undefined') clearInterval(chatSyncTimer);
-//      chatSyncTimer = setInterval(syncChatMessages, 5000);
-// }
 
 /* ================================================================
    MESIN INTI LIVE CHAT (UI BUILDER & LOGIC)
