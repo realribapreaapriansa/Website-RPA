@@ -178,6 +178,7 @@ async function renderPublicContent(
 let publicStatsSnapshot = { attendance: [], accounts: [] };
 
 function publicStatsDateKey(item) {
+  if (!item || typeof item !== 'object') return 'undated';
   const rawValue = String(getWaktu(item) || '').trim();
   if (!rawValue || rawValue.toLowerCase() === 'tanpa tanggal') return 'undated';
 
@@ -203,7 +204,8 @@ function publicStatsDateLabel(dateKey, long = false) {
 
 function buildPublicStatsDashboard(attendance, accounts) {
   const grouped = new Map();
-  const addRows = (rows, series) => (rows || []).forEach(row => {
+  const addRows = (rows, series) => (Array.isArray(rows) ? rows : []).forEach(row => {
+    if (!row || typeof row !== 'object') return;
     const dateKey = publicStatsDateKey(row);
     if (!grouped.has(dateKey)) grouped.set(dateKey, { attendance: [], accounts: [] });
     grouped.get(dateKey)[series].push(row);
@@ -325,14 +327,37 @@ async function renderPublicHome(r) {
   e.innerHTML = visitorWelcome + htmlHero + quickAccess + `<div id="public-stats-container" class="mt-6 w-full"><div class="text-center text-slate-500 text-sm py-12 bg-white rounded-3xl border shadow-sm"><i class="fas fa-spinner fa-spin text-3xl mb-3 text-blue-500"></i><br>Menarik Data Komunitas...</div></div>`;
 
   try {
-    const [att, usersRes] = await Promise.all([getCachedData('Visitor_Attendance'), getCachedData('Users')]);
-    const dataTamu = [...(att.data || [])].reverse();
-    const dataUsers = [...(usersRes.data || [])].reverse();
+    const [attResult, usersResult] = await Promise.allSettled([
+      getCachedData('Visitor_Attendance'),
+      getCachedData('Users')
+    ]);
+    if (attResult.status === 'rejected' && usersResult.status === 'rejected') {
+      throw new Error('Data buku tamu dan akun Visitor tidak dapat dimuat.');
+    }
+
+    const dataTamu = attResult.status === 'fulfilled'
+      ? [...(Array.isArray(attResult.value.data) ? attResult.value.data : [])].filter(Boolean).reverse()
+      : [];
+    const dataUsers = usersResult.status === 'fulfilled'
+      ? [...(Array.isArray(usersResult.value.data) ? usersResult.value.data : [])]
+        .filter(user => user && String(user.Role || '').toLowerCase() !== 'superadmin')
+        .reverse()
+      : [];
 
     publicStatsSnapshot = { attendance: dataTamu, accounts: dataUsers };
     const statsContainer = document.getElementById('public-stats-container');
-    if (statsContainer) statsContainer.innerHTML = buildPublicStatsDashboard(dataTamu, dataUsers);
+    if (statsContainer) {
+      const failedSources = [
+        attResult.status === 'rejected' ? 'Buku Tamu' : '',
+        usersResult.status === 'rejected' ? 'Akun Visitor' : ''
+      ].filter(Boolean);
+      const warning = failedSources.length
+        ? `<p class="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-800">Sebagian statistik tidak dapat dimuat: ${escapeHtml(failedSources.join(', '))}.</p>`
+        : '';
+      statsContainer.innerHTML = warning + buildPublicStatsDashboard(dataTamu, dataUsers);
+    }
   } catch (err) {
+    console.error('Gagal memuat statistik pengunjung:', err);
     const statsContainer = document.getElementById('public-stats-container');
     if (statsContainer) statsContainer.innerHTML = '<div class="p-4 text-center text-rose-500 text-sm bg-rose-50 rounded-2xl">Gagal memuat data statistik.</div>';
   }
@@ -1113,13 +1138,13 @@ function renderPublicContact(r) {
     e.className = 'public-chat-content';
 
     if (!getChatIdentity()) {
-        e.innerHTML = `<div class="public-chat-prompt"><i class="fas fa-comments text-5xl text-emerald-500 mb-4"></i><h2 class="text-xl font-black mb-2 text-slate-800">Chat Publik</h2><p class="text-sm text-slate-500 mb-5">Isi buku tamu terlebih dahulu untuk mulai menggunakan chat.</p><button onclick="navigateTo('attendance')" class="bg-emerald-500 hover:bg-emerald-600 text-white px-5 py-3 rounded-xl font-bold text-sm shadow-lg">Isi Buku Tamu</button></div>`;
+        e.innerHTML = `<div class="public-chat-prompt"><i class="fas fa-comments text-5xl text-emerald-500 mb-4"></i><h2 class="text-xl font-black mb-2 text-slate-800">Chat Pribadi</h2><p class="text-sm text-slate-500 mb-5">Isi buku tamu terlebih dahulu untuk mendapatkan kontak chat pribadi dengan admin.</p><button onclick="navigateTo('attendance')" class="bg-emerald-500 hover:bg-emerald-600 text-white px-5 py-3 rounded-xl font-bold text-sm shadow-lg">Isi Buku Tamu</button></div>`;
         return;
     }
     
     e.innerHTML = `<div class="w-full h-full min-h-0">${buildChatUI('public')}</div>`;
-    activeChatRoom = 'Global';
-    switchChatRoom('Global');
+    activeChatRoom = getPrivateChatRoom(getChatIdentity());
+    switchChatRoom(activeChatRoom);
     if (typeof chatSyncTimer !== 'undefined' && chatSyncTimer) clearInterval(chatSyncTimer);
     chatSyncTimer = setInterval(syncChatMessages, 5000);
 }

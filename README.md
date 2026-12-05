@@ -10,6 +10,10 @@ Pastikan Apps Script sudah di-deploy sebagai Web App dan memiliki izin ke Spread
 
 Untuk memeriksa koneksi, buka URL Web App dengan `?action=ping`. Respons yang diharapkan berisi `"status":"success"`.
 
+## Chat pribadi
+
+Frontend mengelompokkan percakapan berdasarkan alamat email kontak dan hanya menampilkan percakapan yang sesuai. Namun, perlindungan privasi yang sebenarnya harus diterapkan di Google Apps Script: validasi sesi pengirim dan batasi pembacaan `Live_Chat` berdasarkan kontak/ruang percakapannya sebelum mengirim respons. Kode Apps Script tidak tersedia di repository ini, jadi penyaringan frontend saja tidak dapat mencegah pengguna memeriksa respons API yang berisi pesan lain.
+
 ## Struktur frontend
 
 - `index.html` adalah shell halaman dan memuat stylesheet serta script sesuai urutan dependensinya.

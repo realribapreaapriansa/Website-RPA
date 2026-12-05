@@ -1,23 +1,25 @@
 function getWaktu(item) {
-   return item.Timestamp ||
-      item.Waktu ||
-      item.Tanggal ||
-      item.Date ||
-      item.CreatedAt ||
-      item.Created_At ||
-      item.RegisteredAt ||
-      item.RegistrationDate ||
-      item.Registration_Date ||
-      item.WAKTU ||
-      item.TANGGAL ||
+   const record = item && typeof item === 'object' ? item : {};
+   return record.Timestamp ||
+      record.Waktu ||
+      record.Tanggal ||
+      record.Date ||
+      record.CreatedAt ||
+      record.Created_At ||
+      record.RegisteredAt ||
+      record.RegistrationDate ||
+      record.Registration_Date ||
+      record.WAKTU ||
+      record.TANGGAL ||
       'Tanpa Tanggal';
 }
 
 function buildAccordionList(dataArray, type) {
-   if (!dataArray || dataArray.length === 0) return '<div class="p-6 text-center text-slate-400 text-sm">Belum ada data.</div>';
+   const records = Array.isArray(dataArray) ? dataArray.filter(item => item && typeof item === 'object') : [];
+   if (!records.length) return '<div class="p-6 text-center text-slate-400 text-sm">Belum ada data.</div>';
    
    const grouped = {};
-   dataArray.forEach(item => {
+   records.forEach(item => {
        const rawWaktu = getWaktu(item);
        let tgl = 'Tanpa Tanggal';
        if (rawWaktu !== 'Tanpa Tanggal') {
@@ -107,18 +109,32 @@ async function renderAdminDashboardStats() {
   }
 
   try {
-      // Tarik 3 Data Utama untuk Statistik
-      const [att, users, logs, consentRecords] = await Promise.all([
+      const metricResults = await Promise.allSettled([
           getCachedData('Visitor_Attendance'),
           getCachedData('Users'),
           getCachedData('System_Logs'),
-          getCachedData('Visitor_Consents').catch(() => ({ data: [] }))
+          getCachedData('Visitor_Consents')
       ]);
 
-      const totalVisitor = att.data ? att.data.length : 0;
-      const totalUsers = users.data ? users.data.length : 0;
-      const totalLogs = logs.data ? logs.data.length : 0;
-      const totalConsents = consentRecords.data ? consentRecords.data.length : 0;
+      const [att, users, logs, consentRecords] = metricResults;
+      const metricData = result => result.status === 'fulfilled' && Array.isArray(result.value.data)
+          ? result.value.data
+          : null;
+      const attendanceRows = metricData(att);
+      const userRows = metricData(users);
+      const logRows = metricData(logs);
+      const consentRows = metricData(consentRecords);
+      const totalVisitor = attendanceRows ? attendanceRows.length : '—';
+      const totalUsers = userRows
+          ? userRows.filter(user => String(user?.Role || '').toLowerCase() !== 'superadmin').length
+          : '—';
+      const totalLogs = logRows ? logRows.length : '—';
+      const totalConsents = consentRows ? consentRows.length : '—';
+      const failedMetrics = metricResults
+          .map((result, index) => result.status === 'rejected'
+              ? ['Buku Tamu', 'Akun Visitor', 'Log Sistem', 'Persetujuan Legal'][index]
+              : '')
+          .filter(Boolean);
 
       // Desain UI Dashboard yang Bersih, Responsif Mobile/Desktop & Efisien
       welcomePanel.innerHTML = `
@@ -167,10 +183,12 @@ async function renderAdminDashboardStats() {
                       </div>
                   </button>
               </div>
+              ${failedMetrics.length ? `<p class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-800">Sebagian statistik tidak dapat dimuat: ${escapeHtml(failedMetrics.join(', '))}. Coba muat ulang.</p>` : ''}
 
           </div>
       `;
   } catch (err) {
+      console.error('Gagal memuat statistik dashboard admin:', err);
       if (welcomePanel) {
           welcomePanel.innerHTML = '<div class="p-6 bg-rose-50 text-rose-600 font-bold rounded-2xl text-center">Gagal memuat statistik.</div>';
       }
@@ -289,7 +307,7 @@ function renderFooterCooperationLogos(groups) {
 }
 
 function renderFooterProducts(rows) {
-  const chatShortcut = `<button type="button" class="footer-product-icon" data-brand="chat" style="--product-brand-color:#10b981" onclick="switchPublicSection('chat')" aria-label="Chat Publik" title="Chat Publik"><i class="fas fa-comments" aria-hidden="true"></i></button>`;
+  const chatShortcut = `<button type="button" class="footer-product-icon" data-brand="chat" style="--product-brand-color:#10b981" onclick="switchPublicSection('chat')" aria-label="Chat Pribadi" title="Chat Pribadi"><i class="fas fa-comments" aria-hidden="true"></i></button>`;
   const productLinks = (rows || [])
     .filter(record => {
       const key = getFooterProductKey(record.Section);

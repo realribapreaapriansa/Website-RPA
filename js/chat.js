@@ -1,5 +1,7 @@
-let activeChatRoom = 'Global';
+let activeChatRoom = '';
 let chatSyncTimer = null;
+let adminChatContacts = [];
+let chatSyncErrorShown = false;
 
 function getChatIdentity() {
     if (currentUser) return currentUser;
@@ -7,14 +9,26 @@ function getChatIdentity() {
     return null;
 }
 
+function getChatEmail(identity) {
+    return String(identity?.Email || '').trim().toLowerCase();
+}
+
+function getPrivateChatRoom(identity) {
+    const email = getChatEmail(identity);
+    return email ? `private:${email}` : '';
+}
+
+function getChatRecordEmail(record) {
+    return getChatEmail({
+        Email: record?.Email || record?.email || record?.Email_Address || record?.Visitor_Email
+    });
+}
+
 function buildChatUI(roleContext) {
     const adminRooms = roleContext === 'admin' ? '<div id="admin-visitor-rooms" class="flex flex-col"></div>' : '';
+    const privateRoom = getPrivateChatRoom(getChatIdentity());
     const stdRooms = roleContext !== 'admin' ? `
-        <button onclick="switchChatRoom('Global')" data-chat-room="Global" class="w-full p-3 md:p-4 flex items-center gap-3 hover:bg-slate-50 border-b border-slate-100 transition-colors text-left chat-room-btn active bg-emerald-50" id="room-btn-Global">
-            <div class="w-10 h-10 md:w-12 md:h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0 text-lg md:text-xl"><i class="fas fa-globe"></i></div>
-            <div class="hidden md:block overflow-hidden"><h4 class="font-bold text-sm text-slate-800 truncate">Global Publik</h4><p class="text-[10px] text-slate-500 truncate">Grup Semua Orang</p></div>
-        </button>
-        <button onclick="switchChatRoom('Admin')" data-chat-room="Admin" class="w-full p-3 md:p-4 flex items-center gap-3 hover:bg-slate-50 border-b border-slate-100 transition-colors text-left chat-room-btn" id="room-btn-Admin">
+        <button onclick="switchChatRoom(this.dataset.chatRoom)" data-chat-room="${escapeHtml(privateRoom)}" class="w-full p-3 md:p-4 flex items-center gap-3 hover:bg-slate-50 border-b border-slate-100 transition-colors text-left chat-room-btn active bg-emerald-50">
             <div class="w-10 h-10 md:w-12 md:h-12 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center shrink-0 text-lg md:text-xl"><i class="fas fa-user-shield"></i></div>
             <div class="hidden md:block overflow-hidden"><h4 class="font-bold text-sm text-slate-800 truncate">Admin Support</h4><p class="text-[10px] text-slate-500 truncate">Hubungi Admin</p></div>
         </button>
@@ -35,8 +49,8 @@ function buildChatUI(roleContext) {
         <div class="h-14 sm:h-16 bg-slate-50/90 backdrop-blur-md border-b border-slate-200 flex items-center justify-between px-3 sm:px-4 shrink-0 shadow-sm z-10">
                 <div class="flex items-center gap-3">
             <button type="button" onclick="showChatRooms()" class="chat-room-back w-10 h-10 rounded-xl bg-white border border-slate-200 text-slate-600 items-center justify-center" aria-label="Kembali ke daftar chat" title="Daftar chat"><i class="fas fa-arrow-left"></i></button>
-                    <div class="w-10 h-10 rounded-full bg-emerald-500 text-white flex items-center justify-center" id="chat-header-bg"><i class="fas fa-globe" id="chat-header-icon"></i></div>
-                    <div><h4 class="font-bold text-slate-800 text-sm" id="chat-header-title">Global Publik</h4><p class="text-[10px] text-emerald-600 font-bold" id="chat-header-status">Online</p></div>
+                    <div class="w-10 h-10 rounded-full bg-blue-500 text-white flex items-center justify-center" id="chat-header-bg"><i class="fas fa-user-shield" id="chat-header-icon"></i></div>
+                    <div><h4 class="font-bold text-slate-800 text-sm" id="chat-header-title">Chat Pribadi</h4><p class="text-[10px] text-emerald-600 font-bold" id="chat-header-status">Pilih kontak</p></div>
                 </div>
             </div>
             <div class="flex-1 overflow-y-auto p-4 space-y-3 custom-scrollbar z-10 flex flex-col" id="chat-messages-container"></div>
@@ -53,6 +67,9 @@ function buildChatUI(roleContext) {
   }
 
 function switchChatRoom(room) {
+    const identity = getChatIdentity();
+    if (!identity) return;
+    if (identity.Role !== 'SuperAdmin') room = getPrivateChatRoom(identity);
     activeChatRoom = room;
     document.querySelectorAll('.chat-layout').forEach(layout => layout.classList.remove('show-chat-rooms'));
     document.querySelectorAll('.chat-room-btn').forEach(btn => {
@@ -65,19 +82,18 @@ function switchChatRoom(room) {
     const icon = document.getElementById('chat-header-icon');
     const bg = document.getElementById('chat-header-bg');
     
-    if (room === 'Global') {
-        if(title) title.innerText = 'Global Publik';
-        if(icon) icon.className = 'fas fa-globe';
-        if(bg) bg.className = 'w-10 h-10 rounded-full bg-emerald-500 text-white flex items-center justify-center';
-    } else if (room === 'Admin') {
+    const contact = adminChatContacts.find(item => item.room === room);
+    if (identity.Role !== 'SuperAdmin' || room === getPrivateChatRoom(identity)) {
         if(title) title.innerText = 'Admin Support';
         if(icon) icon.className = 'fas fa-user-shield';
         if(bg) bg.className = 'w-10 h-10 rounded-full bg-blue-500 text-white flex items-center justify-center';
     } else {
-        if(title) title.innerText = 'Visitor: ' + room;
+        if(title) title.innerText = contact ? contact.name : 'Percakapan Visitor';
         if(icon) icon.className = 'fas fa-user';
         if(bg) bg.className = 'w-10 h-10 rounded-full bg-slate-700 text-white flex items-center justify-center';
     }
+    const status = document.getElementById('chat-header-status');
+    if (status) status.innerText = room ? 'Percakapan pribadi' : 'Pilih kontak';
 
     const container = document.getElementById('chat-messages-container');
     if (container) container.innerHTML = '<div class="text-center text-slate-500 text-xs my-auto"><i class="fas fa-spinner fa-spin text-2xl mb-2"></i><br>Membuka ruangan...</div>';
@@ -87,17 +103,47 @@ function switchChatRoom(room) {
 async function renderAdminChatRooms() {
     const container = document.getElementById('admin-visitor-rooms');
     if (!container) return;
-    const res = await getCachedData('Users', false);
-    const visitors = (res.data || []).filter(u => u.Role !== 'SuperAdmin');
-    
-    container.innerHTML = visitors.map(v => {
-        const displayName = safeText(v.FullName || v.Username, 'Visitor');
-        const userId = safeText(v.UserID, '-');
+    adminChatContacts = [];
+    container.innerHTML = '<p class="p-4 text-center text-xs text-slate-400">Memuat kontak...</p>';
+    const [attendanceResult, usersResult] = await Promise.allSettled([
+        getCachedData('Visitor_Attendance'),
+        getCachedData('Users')
+    ]);
+    if (attendanceResult.status === 'rejected' && usersResult.status === 'rejected') {
+        throw new Error('Daftar kontak chat tidak dapat dimuat.');
+    }
+
+    const records = [
+        ...(attendanceResult.status === 'fulfilled' ? attendanceResult.value.data || [] : []),
+        ...(usersResult.status === 'fulfilled' ? usersResult.value.data || [] : [])
+    ];
+    const contactsByEmail = new Map();
+    records.filter(record => record && typeof record === 'object').forEach(record => {
+        if (String(record.Role || '').toLowerCase() === 'superadmin') return;
+        const email = getChatRecordEmail(record);
+        if (!email) return;
+        const name = safeText(record.FullName || record.Nama || record.Username || record.Name, 'Visitor');
+        contactsByEmail.set(email, {
+            email,
+            name,
+            userId: String(record.UserID || record.Visitor_ID || record.Attendance_ID || email),
+            room: `private:${email}`
+        });
+    });
+    adminChatContacts = Array.from(contactsByEmail.values()).sort((a, b) => a.name.localeCompare(b.name));
+
+    if (!adminChatContacts.length) {
+        container.innerHTML = '<p class="p-4 text-center text-xs text-slate-400">Belum ada kontak buku tamu untuk dihubungi.</p>';
+        return;
+    }
+
+    container.innerHTML = adminChatContacts.map(contact => {
+        const displayName = contact.name;
         const initial = displayName.charAt(0).toUpperCase();
         return `
-        <button onclick="switchChatRoom(this.dataset.chatRoom)" data-chat-room="${escapeHtml(displayName)}" class="w-full p-3 md:p-4 flex items-center gap-3 hover:bg-slate-50 border-b border-slate-100 transition-colors text-left chat-room-btn">
+        <button onclick="switchChatRoom(this.dataset.chatRoom)" data-chat-room="${escapeHtml(contact.room)}" class="w-full p-3 md:p-4 flex items-center gap-3 hover:bg-slate-50 border-b border-slate-100 transition-colors text-left chat-room-btn">
             <div class="w-10 h-10 md:w-12 md:h-12 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0 text-lg md:text-xl font-black">${escapeHtml(initial)}</div>
-            <div class="hidden md:block overflow-hidden"><h4 class="font-bold text-sm text-slate-800 truncate">${escapeHtml(displayName)}</h4><p class="text-[10px] text-slate-500 truncate">ID: ${escapeHtml(userId)}</p></div>
+            <div class="hidden md:block overflow-hidden"><h4 class="font-bold text-sm text-slate-800 truncate">${escapeHtml(displayName)}</h4><p class="text-[10px] text-slate-500 truncate">${escapeHtml(contact.email)}</p></div>
         </button>`;
     }).join('');
 }
@@ -108,24 +154,48 @@ async function syncChatMessages() {
 
     try {
         const res = await getCachedData('Live_Chat', true);
-        const allChats = res.data || [];
-        let filteredChats = [];
-        
-        if (activeChatRoom === 'Global') {
-            filteredChats = allChats.filter(c => c.Room === 'Global');
-        } else if (activeChatRoom === 'Admin') {
-            if (identity.Role === 'SuperAdmin') filteredChats = allChats.filter(c => c.Room === 'Admin');
-            else filteredChats = allChats.filter(c => c.Room === 'Admin' && (c.Sender_Name === identity.FullName || c.Sender_ID === identity.UserID || c.Sender_Email === identity.Email || c.Sender_Name === 'Admin Support'));
+        const allChats = (Array.isArray(res.data) ? res.data : [])
+            .filter(chat => chat && typeof chat === 'object');
+        const identityEmail = getChatEmail(identity);
+        const identityId = String(identity.UserID || '').trim();
+        let filteredChats;
+
+        if (identity.Role === 'SuperAdmin') {
+            const contact = adminChatContacts.find(item => item.room === activeChatRoom);
+            if (!contact) {
+                renderChatBubbles([]);
+                return;
+            }
+            filteredChats = allChats.filter(chat =>
+                chat.Room === contact.room ||
+                (chat.Room === 'Admin' && (
+                    getChatRecordEmail({ Email: chat.Sender_Email }) === contact.email ||
+                    getChatRecordEmail({ Email: chat.Recipient_Email }) === contact.email ||
+                    String(chat.Sender_ID || '') === contact.userId ||
+                    String(chat.Recipient_ID || '') === contact.userId
+                ))
+            );
         } else {
-            const selectedVisitor = (memoryCache.Users?.data || []).find(user => safeText(user.FullName || user.Username, 'Visitor') === activeChatRoom);
-            filteredChats = allChats.filter(c =>
-                c.Room === activeChatRoom ||
-                ((c.Sender_Name === activeChatRoom || c.Sender_ID === activeChatRoom || c.Sender_Email === activeChatRoom) && c.Room === 'Admin') ||
-                (selectedVisitor && c.Room === 'Admin' && c.Recipient_ID === selectedVisitor.UserID)
+            const room = getPrivateChatRoom(identity);
+            filteredChats = allChats.filter(chat =>
+                chat.Room === room ||
+                (chat.Room === 'Admin' && (
+                    getChatRecordEmail({ Email: chat.Sender_Email }) === identityEmail ||
+                    getChatRecordEmail({ Email: chat.Recipient_Email }) === identityEmail ||
+                    String(chat.Sender_ID || '') === identityId ||
+                    String(chat.Recipient_ID || '') === identityId
+                ))
             );
         }
         renderChatBubbles(filteredChats);
-    } catch (e) {}
+        chatSyncErrorShown = false;
+    } catch (error) {
+        console.error('Gagal memuat pesan chat:', error);
+        const container = document.getElementById('chat-messages-container');
+        if (container) container.innerHTML = '<div class="text-center text-rose-500 text-xs my-auto">Pesan chat gagal dimuat. Periksa koneksi lalu coba lagi.</div>';
+        if (!chatSyncErrorShown) showToast(error.message || 'Pesan chat gagal dimuat.', 'error');
+        chatSyncErrorShown = true;
+    }
 }
 
 function renderChatBubbles(chats) {
@@ -141,7 +211,10 @@ function renderChatBubbles(chats) {
     container.innerHTML = chats.map(c => {
         let isMe = false;
         if (identity.Role === 'SuperAdmin' && c.Sender_Role === 'SuperAdmin') isMe = true;
-        else if (c.Sender_Name === identity.FullName || c.Sender_ID === identity.UserID || c.Sender_Email === identity.Email) isMe = true;
+        else if (
+            (identity.UserID && String(c.Sender_ID || '') === String(identity.UserID)) ||
+            (getChatEmail(identity) && getChatRecordEmail({ Email: c.Sender_Email }) === getChatEmail(identity))
+        ) isMe = true;
         const rawTime = String(c.Timestamp || '');
         const isoTimeMatch = rawTime.match(/T(\d{2}:\d{2})/);
         const time = rawTime.includes(' ')
@@ -228,17 +301,28 @@ async function sendChatMessage() {
     }
     const msg = input.value.trim();
     if (!msg) return;
-    input.value = ''; 
+    let targetRoom = activeChatRoom;
+    let recipient = null;
+    if (identity.Role === 'SuperAdmin') {
+        recipient = adminChatContacts.find(contact => contact.room === activeChatRoom);
+        if (!recipient) {
+            showToast('Pilih kontak visitor terlebih dahulu.', 'warning');
+            return;
+        }
+    } else {
+        targetRoom = getPrivateChatRoom(identity);
+        if (!targetRoom) {
+            showToast('Identitas kontak belum tersedia. Isi kembali buku tamu.', 'warning');
+            return;
+        }
+    }
+    input.value = '';
     
     const container = document.getElementById('chat-messages-container');
-    container.innerHTML += `<div class="flex justify-end mb-2 opacity-50"><div class="max-w-[75%] bg-emerald-100 text-slate-800 p-3 rounded-2xl rounded-tr-sm shadow-sm border border-emerald-200"><p class="text-[13px] leading-relaxed">${escapeHtml(msg)}</p><p class="text-[9px] text-emerald-600 text-right mt-1 font-bold"><i class="fas fa-clock"></i></p></div></div>`;
-    container.scrollTop = container.scrollHeight;
-
-    let targetRoom = activeChatRoom;
-    if (identity.Role === 'SuperAdmin' && activeChatRoom !== 'Global' && activeChatRoom !== 'Admin') targetRoom = 'Admin';
-    const recipient = identity.Role === 'SuperAdmin' && targetRoom === 'Admin'
-        ? (memoryCache.Users?.data || []).find(user => safeText(user.FullName || user.Username, 'Visitor') === activeChatRoom)
-        : null;
+    if (container) {
+        container.innerHTML += `<div class="flex justify-end mb-2 opacity-50"><div class="max-w-[75%] bg-emerald-100 text-slate-800 p-3 rounded-2xl rounded-tr-sm shadow-sm border border-emerald-200"><p class="text-[13px] leading-relaxed">${escapeHtml(msg)}</p><p class="text-[9px] text-emerald-600 text-right mt-1 font-bold"><i class="fas fa-clock"></i></p></div></div>`;
+        container.scrollTop = container.scrollHeight;
+    }
 
     try {
         const senderName = identity.Role === 'SuperAdmin' ? 'Admin Support' : identity.FullName;
@@ -253,8 +337,8 @@ async function sendChatMessage() {
                 Sender_Role: identity.Role || 'Visitor',
                 Room: targetRoom,
                 Message: msg,
-                Recipient_ID: recipient?.UserID || '',
-                Recipient_Email: recipient?.Email || ''
+                Recipient_ID: recipient?.userId || '',
+                Recipient_Email: recipient?.email || ''
             }
         });
         if (result?.status === 'success') {

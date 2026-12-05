@@ -570,9 +570,21 @@ async function loadAdminModule(sheetName, force = false) {
       chatPanel.innerHTML = buildChatUI('admin');
       tablePanel.parentNode.appendChild(chatPanel);
       
-      activeChatRoom = 'Global';
-      if (typeof renderAdminChatRooms === 'function') await renderAdminChatRooms();
-      switchChatRoom('Global');
+      activeChatRoom = '';
+      if (typeof renderAdminChatRooms === 'function') {
+        try {
+          await renderAdminChatRooms();
+          const firstContact = adminChatContacts[0];
+          if (firstContact) switchChatRoom(firstContact.room);
+          else {
+            const messages = document.getElementById('chat-messages-container');
+            if (messages) messages.innerHTML = '<div class="text-center text-slate-400 text-xs my-auto">Belum ada kontak buku tamu untuk memulai chat pribadi.</div>';
+          }
+        } catch (error) {
+          console.error('Gagal memuat kontak chat:', error);
+          showToast(error.message || 'Kontak chat gagal dimuat.', 'error');
+        }
+      }
       if (typeof chatSyncTimer !== 'undefined' && chatSyncTimer) clearInterval(chatSyncTimer);
       chatSyncTimer = setInterval(syncChatMessages, 5000);
       return;

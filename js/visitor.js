@@ -456,8 +456,8 @@ async function switchVisitorTab(tab, isSilent = false) {
           </div>
         </div>`;
       
-      activeChatRoom = 'Admin';
-      switchChatRoom('Admin');
+      activeChatRoom = getPrivateChatRoom(getChatIdentity());
+      switchChatRoom(activeChatRoom);
       if (typeof chatSyncTimer !== 'undefined' && chatSyncTimer) clearInterval(chatSyncTimer);
       chatSyncTimer = setInterval(syncChatMessages, 5000);
 
