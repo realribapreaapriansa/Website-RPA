@@ -1,31 +1,20 @@
-# Website RPA — Google Sheets + Apps Script
+# Website RPA
 
-Database website menggunakan Google Sheets, dan API dijalankan oleh Google Apps Script. Domain serta hosting website yang sudah ada tidak diubah oleh konfigurasi ini.
+Website statis yang memakai Google Sheets sebagai penyimpanan dan Google Apps Script sebagai API.
 
-## Yang digunakan website
+## Konfigurasi Apps Script
 
-- **Google Sheets** menyimpan data website.
-- **Google Apps Script** membaca/menulis Spreadsheet, mengirim OTP melalui Gmail, dan mengelola file di Google Drive.
-- **Hosting website yang sudah terpasang** tetap digunakan; perubahan ini tidak mengubah DNS atau domain.
+URL Web App diatur pada `js/app-config.js`. `js/api-client.js` mengirim permintaan baca melalui GET dan aksi lainnya melalui POST `text/plain`.
 
-Firebase Firestore, Vercel API, dan Resend tidak diperlukan untuk alur database ini. Jangan hapus project atau kredensial lama sebelum website selesai diuji.
+Pastikan Apps Script sudah di-deploy sebagai Web App dan memiliki izin ke Spreadsheet yang benar. Jika project Apps Script terikat ke Spreadsheet, script dapat memakai Spreadsheet aktif; jika berdiri sendiri, atur ID Spreadsheet di project Apps Script.
 
-## URL Apps Script
+Untuk memeriksa koneksi, buka URL Web App dengan `?action=ping`. Respons yang diharapkan berisi `"status":"success"`.
 
-URL Web App lama sudah diatur di `js/app-config.js`. `js/api-client.js` memakai GET untuk membaca data dan POST `text/plain` untuk aksi lain agar sesuai dengan endpoint Apps Script.
+## Struktur frontend
 
-Jika URL lama tidak lagi aktif:
+- `index.html` adalah shell halaman dan memuat stylesheet serta script sesuai urutan dependensinya.
+- `script.js` berisi state bersama, helper data, cache, dan notifikasi.
+- File `js/*.js` lain membagi fitur ke modul buku tamu, visitor, navigasi, konten publik, admin, autentikasi, dashboard, dan chat. Pertahankan urutan pemuatan script di `index.html`.
+- `style.css`, `css/public.css`, dan `css/auth.css` memisahkan gaya dasar, halaman publik, dan autentikasi.
 
-1. Buka project Google Apps Script yang terhubung ke Spreadsheet website.
-2. Pilih **Deploy → Manage deployments** dan periksa deployment tipe **Web app**.
-3. Jika perlu, edit deployment atau buat deployment baru dengan **Execute as: Me** dan akses **Anyone**.
-4. Salin URL Web App yang berakhiran `/exec` ke `window.RPA_API_URL` di `js/app-config.js`.
-5. Saat Google meminta izin, izinkan Apps Script mengakses Spreadsheet, Drive, dan mengirim email.
-
-Pastikan Apps Script terhubung ke Spreadsheet yang benar. Bila project Apps Script berdiri sendiri, isi `SPREADSHEET_ID` pada `APP_CONFIG` dengan ID Spreadsheet; bila script terikat pada Spreadsheet yang benar, pengaturan itu dapat dibiarkan kosong.
-
-## Memeriksa API
-
-Buka URL Web App dengan `?action=ping`. Respons yang diharapkan berisi `"status":"success"` dan pesan `"RPA Studio API Active"`. Setelah itu uji pemuatan halaman, buku tamu, OTP, login, dan perubahan konten admin.
-
-Setelah perubahan source code, commit dan push melalui GitHub Desktop agar hosting website yang sudah terhubung dapat memperbarui file.
+Tidak diperlukan proses build untuk menjalankan frontend pada hosting statis.

@@ -1,0 +1,1477 @@
+async function fetchPublicPortfolio() {
+  const result = await getCachedData('Portfolio', true);
+  renderPublicPortfolio(result?.data || []);
+}
+/* ================================================================
+   SAFE HELPERS
+   ================================================================ */
+function safeText(
+  v,
+  f = ''
+) {
+  return (
+    v == null ||
+    v === ''
+  )
+    ? f
+    : String(v);
+}
+
+/* ================================================================
+   SAFE URL HELPER (PENAMPIL GAMBAR BASE64 & LINK OTOMATIS)
+   ================================================================ */
+function safeUrl(v) {
+  if (!v) return '';
+  
+  let str = String(v).trim();
+  
+  // 1. Izinkan format gambar Base64 tampil di layar
+  if (str.startsWith('data:image/')) {
+      return str;
+  }
+  
+  // 2. Jika pengguna lupa mengetik https:// pada link Drive atau Web, tambahkan otomatis
+  if (!/^https?:\/\//i.test(str) && str.includes('.')) {
+      str = 'https://' + str;
+  }
+
+  // 3. Validasi akhir untuk link standar
+  try {
+    const u = new URL(str);
+    return ['http:', 'https:'].includes(u.protocol) ? u.href : '';
+  } catch(e) {
+    // Jika format benar-benar hancur, kembalikan kosong agar layout web tidak rusak
+    return '';
+  }
+}
+
+function renderEmpty(
+  el,
+  msg
+) {
+
+  if (el) {
+
+    el.innerHTML =
+      `<div class="empty-state col-span-full bg-white rounded-3xl border shadow-sm">
+        <i class="fas fa-inbox text-3xl mb-3 text-slate-300"></i>
+        <p>${escapeHtml(msg)}</p>
+      </div>`;
+  }
+}
+
+/* ================================================================
+   PUBLIC DATA LOADER (SUDAH DIBERSIHKAN DARI BUG MACET)
+   ================================================================ */
+async function renderPublicContent(
+  force = false,
+  prioritySection = 'home'
+) {
+
+  const names = [
+    'Home',
+    'Portfolio',
+    'Career_Timeline',
+    'Gallery',
+    'Blog',
+    ...(currentUser ? ['Documents', 'Bookmarks'] : []),
+    'Contact'
+  ];
+
+  const sectionToSheet = {
+    home: 'Home',
+    portfolio: 'Portfolio',
+    career: 'Career_Timeline',
+    career_timeline: 'Career_Timeline',
+    gallery: 'Gallery',
+    blog: 'Blog',
+    documents: 'Documents',
+    contact: 'Contact',
+    chat: 'Contact'
+  };
+
+  const priority =
+    sectionToSheet[
+      String(
+        prioritySection ||
+        'home'
+      ).toLowerCase()
+    ] ||
+    'Home';
+
+  // 1. Tampilkan Animasi Loading di Seksi yang Sedang Aktif Saja
+  const containerMap = {
+      'Home': 'public-home-content',
+      'Portfolio': 'public-portfolio-list',
+      'Career_Timeline': 'public-career-content',
+      'Gallery': 'public-gallery-content',
+      'Blog': 'public-blog-content',
+      'Documents': 'public-documents-content',
+      'Contact': 'public-chat-content'
+  };
+  
+  const targetContainer = document.getElementById(containerMap[priority]);
+  if (targetContainer && force) {
+      targetContainer.innerHTML = `
+          <div class="w-full py-24 flex flex-col items-center justify-center text-slate-400 animate-pulse bg-white rounded-3xl border border-slate-100 shadow-sm">
+              <i class="fas fa-circle-notch fa-spin text-5xl text-blue-600 mb-4"></i>
+              <p class="font-bold text-lg tracking-wide text-slate-600">Memuat Data...</p>
+          </div>
+      `;
+  }
+
+  // Dokumen CV/lamaran hanya diminta dari server setelah sesi login tersedia.
+  if (priority === 'Documents' && !currentUser) {
+    renderPublicDocuments([]);
+    return;
+  }
+
+  // 2. Tarik Data Prioritas (Menu yang Sedang Diklik)
+  try {
+    if (priority === 'Contact') {
+      renderPublicContact([]);
+    } else {
+      let first = await getCachedData(priority, force);
+      
+      const data = first?.data || [];
+
+      if (priority === 'Home') renderPublicHome(data);
+        else if (priority === 'Portfolio') renderPublicPortfolio(data);
+      else if (priority === 'Career_Timeline') renderPublicCareer(data);
+      else if (priority === 'Gallery') renderPublicGallery(data);
+      else if (priority === 'Blog') renderPublicBlog(data);
+      else if (priority === 'Documents') renderPublicDocuments(data);
+    }
+
+  } catch(error) {
+    console.warn('Gagal memuat section prioritas:', error);
+    if (priority === 'Portfolio' && targetContainer) {
+      targetContainer.innerHTML = `<div class="col-span-full rounded-3xl border border-rose-200 bg-rose-50 p-6 text-center text-rose-700"><p class="font-bold">Portfolio gagal dimuat.</p><button type="button" onclick="renderPublicContent(true, 'portfolio')" class="mt-3 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-bold text-rose-700 shadow-sm"><i class="fas fa-rotate"></i> Coba Lagi</button></div>`;
+    }
+  }
+
+  // 3. Tarik Data Menu Lainnya di Latar Belakang (Tanpa Mengganggu Layar Utama)
+  const backgroundNames = [...names, 'Banners', 'Popups'].filter(name => name !== priority && name !== 'Contact');
+  await Promise.allSettled(backgroundNames.map(name => getCachedData(name, force)));
+  updatePublicBookmarkButtons();
+  renderPublicBanners();
+  renderPublicPopup();
+
+  names.forEach(name => {
+    // Jangan render ulang jika sudah selesai dirender di blok prioritas atas
+    if (name === priority || name === 'Contact') return;
+
+    const data = memoryCache[name]?.data || [];
+
+    if (name === 'Home') renderPublicHome(data);
+    else if (name === 'Portfolio') renderPublicPortfolio(data);
+    else if (name === 'Career_Timeline') renderPublicCareer(data);
+    else if (name === 'Gallery') renderPublicGallery(data);
+    else if (name === 'Blog') renderPublicBlog(data);
+    else if (name === 'Documents') renderPublicDocuments(data);
+  });
+}
+
+/* ================================================================
+   PUBLIC HOME (DENGAN STATISTIK KOMUNITAS BERDASARKAN TANGGAL)
+   ================================================================ */
+let publicStatsSnapshot = { attendance: [], accounts: [] };
+
+function publicStatsDateKey(item) {
+  const rawValue = String(getWaktu(item) || '').trim();
+  if (!rawValue || rawValue.toLowerCase() === 'tanpa tanggal') return 'undated';
+
+  const iso = rawValue.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (iso) return `${iso[1]}-${String(iso[2]).padStart(2, '0')}-${String(iso[3]).padStart(2, '0')}`;
+
+  const dmy = rawValue.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+  if (dmy) return `${dmy[3]}-${String(dmy[2]).padStart(2, '0')}-${String(dmy[1]).padStart(2, '0')}`;
+
+  const date = new Date(rawValue);
+  if (Number.isNaN(date.getTime())) return 'undated';
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function publicStatsDateLabel(dateKey, long = false) {
+  if (dateKey === 'undated') return 'Tanpa tanggal';
+  const [year, month, day] = dateKey.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return long
+    ? new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date)
+    : `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
+}
+
+function buildPublicStatsDashboard(attendance, accounts) {
+  const grouped = new Map();
+  const addRows = (rows, series) => (rows || []).forEach(row => {
+    const dateKey = publicStatsDateKey(row);
+    if (!grouped.has(dateKey)) grouped.set(dateKey, { attendance: [], accounts: [] });
+    grouped.get(dateKey)[series].push(row);
+  });
+  addRows(attendance, 'attendance');
+  addRows(accounts, 'accounts');
+
+  const dates = [...grouped.keys()].sort((a, b) => {
+    if (a === 'undated') return 1;
+    if (b === 'undated') return -1;
+    return a.localeCompare(b);
+  });
+  if (!dates.length) return '<section class="public-stats-panel"><p class="text-sm text-slate-500">Belum ada statistik pengunjung.</p></section>';
+
+  const maximum = Math.max(1, ...dates.map(date => Math.max(grouped.get(date).attendance.length, grouped.get(date).accounts.length)));
+  const tickStep = Math.max(1, Math.ceil(maximum / 5));
+  const scaleMaximum = tickStep * 5;
+  const left = 58;
+  const top = 22;
+  const plotHeight = 210;
+  const bottom = top + plotHeight;
+  const groupWidth = 82;
+  const width = left + dates.length * groupWidth + 24;
+  const height = 316;
+  const ticks = Array.from({ length: 6 }, (_, index) => index * tickStep);
+
+  const grid = ticks.map(value => {
+    const y = bottom - (value / scaleMaximum) * plotHeight;
+    return `<line x1="${left}" y1="${y}" x2="${width - 12}" y2="${y}" class="public-chart-gridline"/><text x="${left - 10}" y="${y + 4}" class="public-chart-y-label" text-anchor="end">${value}</text>`;
+  }).join('');
+
+  const bars = dates.map((dateKey, index) => {
+    const values = grouped.get(dateKey);
+    const center = left + index * groupWidth + groupWidth / 2;
+    const barWidth = 22;
+    const gap = 5;
+    const attendanceHeight = (values.attendance.length / scaleMaximum) * plotHeight;
+    const accountHeight = (values.accounts.length / scaleMaximum) * plotHeight;
+    const attendanceY = bottom - attendanceHeight;
+    const accountY = bottom - accountHeight;
+    const dateAttr = escapeHtml(dateKey);
+    const label = publicStatsDateLabel(dateKey);
+    const keydown = "if(event.key==='Enter'||event.key===' '){event.preventDefault();showPublicStatsDetails(this.dataset.date)}";
+    return `<g class="public-chart-date-group">
+      <rect class="public-chart-bar public-chart-bar-attendance" x="${center - barWidth - gap / 2}" y="${attendanceY}" width="${barWidth}" height="${Math.max(0, attendanceHeight)}" rx="5" data-date="${dateAttr}" tabindex="0" role="button" aria-label="Buku Tamu, ${escapeHtml(label)}: ${values.attendance.length}" onclick="showPublicStatsDetails(this.dataset.date)" onkeydown="${keydown}"><title>Buku Tamu · ${escapeHtml(label)} · ${values.attendance.length}</title></rect>
+      <rect class="public-chart-bar public-chart-bar-accounts" x="${center + gap / 2}" y="${accountY}" width="${barWidth}" height="${Math.max(0, accountHeight)}" rx="5" data-date="${dateAttr}" tabindex="0" role="button" aria-label="Akun Terdaftar, ${escapeHtml(label)}: ${values.accounts.length}" onclick="showPublicStatsDetails(this.dataset.date)" onkeydown="${keydown}"><title>Akun Terdaftar · ${escapeHtml(label)} · ${values.accounts.length}</title></rect>
+      <text x="${center}" y="${bottom + 21}" class="public-chart-x-label" text-anchor="middle">${escapeHtml(label)}</text>
+    </g>`;
+  }).join('');
+
+  return `<section class="public-stats-panel mb-6" aria-labelledby="public-stats-heading">
+    <div class="public-stats-heading"><div><p class="text-xs font-bold uppercase tracking-wider text-blue-600">Grafik Batang</p><h2 id="public-stats-heading" class="text-xl font-black text-slate-900 mt-1">Statistik Pengunjung</h2><p class="text-xs text-slate-500 mt-1">Klik batang untuk melihat data pada tanggal tersebut.</p></div><i class="fas fa-chart-column text-blue-500 text-2xl" aria-hidden="true"></i></div>
+    <div class="public-chart-legend"><span><i class="public-chart-legend-dot public-chart-bar-attendance"></i>Buku Tamu</span><span><i class="public-chart-legend-dot public-chart-bar-accounts"></i>Registrasi Akun</span></div>
+    <div class="public-chart-scroll"><svg class="public-stats-chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Grafik batang jumlah Buku Tamu dan Akun Terdaftar per tanggal">
+      ${grid}<line x1="${left}" y1="${top}" x2="${left}" y2="${bottom}" class="public-chart-axis"/><line x1="${left}" y1="${bottom}" x2="${width - 12}" y2="${bottom}" class="public-chart-axis"/>
+      <text x="15" y="${top + plotHeight / 2}" class="public-chart-axis-title" text-anchor="middle" transform="rotate(-90 15 ${top + plotHeight / 2})">Jumlah Data</text>
+      ${bars}<text x="${(left + width - 12) / 2}" y="${height - 8}" class="public-chart-axis-title" text-anchor="middle">Tanggal / Bulan / Tahun</text>
+    </svg></div>
+    <div id="public-stats-details" class="public-stats-details" aria-live="polite"><p class="text-sm text-slate-500">Pilih salah satu batang untuk membuka Riwayat Tamu dan Registrasi Akun pada tanggal tersebut.</p></div>
+  </section>`;
+}
+
+function renderPublicStatsItems(rows, kind) {
+  if (!rows.length) return `<p class="public-stats-empty">Tidak ada data ${kind === 'attendance' ? 'Buku Tamu' : 'Registrasi Akun'} pada tanggal ini.</p>`;
+  return rows.map(item => {
+    const name = safeText(item.Nama || item.FullName || item.Username, 'Anonim');
+    const age = item.Umur || item.Age ? `${item.Umur || item.Age} thn` : '';
+    const gender = item.Gender || item.Jenis_Kelamin || '';
+    const location = item.Negara || item.Country || item.Location || '';
+    const detail = kind === 'attendance'
+      ? (age || 'Pengunjung')
+      : ([age, gender, location].filter(Boolean).join(' · ') || 'Pengguna Baru');
+    const time = String(getWaktu(item) || '').match(/\b\d{1,2}:\d{2}(?::\d{2})?\b/)?.[0] || '';
+    return `<article class="public-stats-record"><div><p class="font-bold text-slate-800">${escapeHtml(name)}</p><p class="text-xs text-slate-500 mt-1">${escapeHtml(detail)}</p></div>${time ? `<time class="text-xs text-slate-400">${escapeHtml(time)}</time>` : ''}</article>`;
+  }).join('');
+}
+
+function showPublicStatsDetails(dateKey) {
+  const panel = document.getElementById('public-stats-details');
+  if (!panel) return;
+  const attendance = publicStatsSnapshot.attendance.filter(item => publicStatsDateKey(item) === dateKey);
+  const accounts = publicStatsSnapshot.accounts.filter(item => publicStatsDateKey(item) === dateKey);
+  const dateLabel = publicStatsDateLabel(dateKey, true);
+  panel.innerHTML = `<div class="public-stats-detail-heading"><div><h3 class="font-black text-slate-900">Detail ${escapeHtml(dateLabel)}</h3><p class="text-xs text-slate-500 mt-1">${attendance.length} tamu · ${accounts.length} registrasi akun</p></div><button type="button" class="public-stats-close" aria-label="Tutup detail" onclick="resetPublicStatsDetails()"><i class="fas fa-xmark"></i></button></div>
+    <div class="public-stats-detail-grid"><section><h4><i class="fas fa-book text-emerald-600"></i> Riwayat Tamu</h4>${renderPublicStatsItems(attendance, 'attendance')}</section><section><h4><i class="fas fa-user-plus text-blue-600"></i> Registrasi Akun</h4>${renderPublicStatsItems(accounts, 'accounts')}</section></div>`;
+}
+
+function resetPublicStatsDetails() {
+  const panel = document.getElementById('public-stats-details');
+  if (panel) panel.innerHTML = '<p class="text-sm text-slate-500">Pilih salah satu batang untuk membuka Riwayat Tamu dan Registrasi Akun pada tanggal tersebut.</p>';
+}
+
+async function renderPublicHome(r) {
+  const e = document.getElementById('public-home-content');
+  if (!e) return;
+
+  const x = r.find(isRecordPublished) || r[0];
+  if (!x) {
+    e.className = 'w-full';
+    renderEmpty(e, 'Belum ada konten Home.');
+    return;
+  }
+
+  const img = safeUrl(x.HeroImage_URL);
+  const htmlHero = `<div class="bg-white rounded-3xl p-8 md:p-14 shadow-sm border border-slate-200 flex flex-col md:flex-row items-center gap-10">${img ? `<img src="${escapeHtml(img)}" class="w-36 h-36 md:w-52 md:h-52 rounded-full object-cover shadow-xl border-4 border-white">` : ''}<div class="text-center md:text-left flex-1"><h1 class="text-3xl md:text-5xl font-black text-slate-900 leading-tight">${escapeHtml(safeText(x.Title))}</h1><p class="text-blue-600 font-bold mt-3">${escapeHtml(safeText(x.Subtitle))}</p><p class="text-slate-500 mt-4 max-w-2xl text-sm md:text-base leading-relaxed whitespace-pre-line">${escapeHtml(safeText(x.Description))}</p></div></div>`;
+  const visitorWelcome = currentUser
+    ? `<div class="bg-slate-900 rounded-3xl p-5 sm:p-6 text-white shadow-lg flex items-center gap-4"><span class="w-12 h-12 rounded-2xl bg-white/10 text-blue-300 flex items-center justify-center text-xl shrink-0"><i class="fas fa-user"></i></span><div class="min-w-0"><p class="text-xs uppercase tracking-wider text-slate-400 font-bold">Dashboard Visitor</p><h2 class="font-black text-lg truncate">Halo, ${escapeHtml(safeText(currentUser.FullName, 'Visitor'))}</h2><p class="text-sm text-slate-400 truncate">${escapeHtml(safeText(currentUser.Email))}</p></div></div>`
+    : '';
+  const quickAccess = `<nav class="public-home-quick-access" aria-label="Akses cepat">
+    <button type="button" class="public-home-quick-access-btn" onclick="switchPublicSection('portfolio')" aria-label="Portfolio dan Career" title="Portfolio &amp; Career"><i class="fas fa-briefcase" aria-hidden="true"></i><span class="sr-only">Portfolio &amp; Career</span></button>
+    <button type="button" class="public-home-quick-access-btn" onclick="switchPublicSection('documents')" aria-label="CV dan Lamaran Kerja" title="CV &amp; Lamaran Kerja"><i class="fas fa-file-lines" aria-hidden="true"></i><span class="sr-only">CV &amp; Lamaran Kerja</span></button>
+    <button type="button" class="public-home-quick-access-btn" onclick="switchPublicSection('gallery')" aria-label="Gallery" title="Gallery"><i class="fas fa-images" aria-hidden="true"></i><span class="sr-only">Gallery</span></button>
+    <button type="button" class="public-home-quick-access-btn" onclick="switchPublicSection('blog')" aria-label="Blog" title="Blog"><i class="fas fa-newspaper" aria-hidden="true"></i><span class="sr-only">Blog</span></button>
+    <button type="button" class="public-home-quick-access-btn" onclick="switchPublicSection('profile')" aria-label="Profil" title="Profil"><i class="fas fa-user" aria-hidden="true"></i><span class="sr-only">Profil</span></button>
+    <button type="button" class="public-home-quick-access-btn" onclick="switchPublicSection('chat')" aria-label="Chat" title="Chat"><i class="fas fa-comments" aria-hidden="true"></i><span class="sr-only">Chat</span></button>
+  </nav>`;
+  
+  e.className = 'flex flex-col gap-6 animate-fade-in w-full';
+  e.innerHTML = visitorWelcome + htmlHero + quickAccess + `<div id="public-stats-container" class="mt-6 w-full"><div class="text-center text-slate-500 text-sm py-12 bg-white rounded-3xl border shadow-sm"><i class="fas fa-spinner fa-spin text-3xl mb-3 text-blue-500"></i><br>Menarik Data Komunitas...</div></div>`;
+
+  try {
+    const [att, usersRes] = await Promise.all([getCachedData('Visitor_Attendance'), getCachedData('Users')]);
+    const dataTamu = [...(att.data || [])].reverse();
+    const dataUsers = [...(usersRes.data || [])].reverse();
+
+    publicStatsSnapshot = { attendance: dataTamu, accounts: dataUsers };
+    const statsContainer = document.getElementById('public-stats-container');
+    if (statsContainer) statsContainer.innerHTML = buildPublicStatsDashboard(dataTamu, dataUsers);
+  } catch (err) {
+    const statsContainer = document.getElementById('public-stats-container');
+    if (statsContainer) statsContainer.innerHTML = '<div class="p-4 text-center text-rose-500 text-sm bg-rose-50 rounded-2xl">Gagal memuat data statistik.</div>';
+  }
+}
+
+function renderPublicProfile() {
+  const container = document.getElementById('public-profile-content');
+  if (!container) return;
+
+  if (!currentUser) {
+    container.innerHTML = `<div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-8 sm:p-12 text-center"><div class="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center text-2xl mx-auto mb-5"><i class="fas fa-user-lock"></i></div><h3 class="text-xl font-black text-slate-900">Login untuk melihat Profil</h3><p class="text-sm text-slate-500 mt-2 mb-6">Masuk ke akun Visitor untuk melihat dan memperbarui informasi profil Anda.</p><button onclick="requestPublicProfileLogin()" class="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-xl font-bold text-sm"><i class="fas fa-arrow-right-to-bracket"></i> Portal Akses</button></div>`;
+    return;
+  }
+
+  const menuItems = [
+    ['dash', 'Dashboard Utama', 'fa-chart-pie'],
+    ['profile', 'Profil Saya', 'fa-user'],
+    ['edit', 'Edit Profil', 'fa-user-pen'],
+    ['activity', 'Riwayat Aktivitas', 'fa-clock-rotate-left'],
+    ['download', 'Riwayat Download', 'fa-download'],
+    ['bookmark', 'Bookmark', 'fa-bookmark'],
+    ['favorite', 'Favorite', 'fa-heart'],
+    ['message', 'Pesan Inbox', 'fa-envelope'],
+    ['notif', 'Notifikasi', 'fa-bell'],
+    ['documents', 'CV & Lamaran Kerja', 'fa-file-lines'],
+    ['settings', 'Pengaturan Akun', 'fa-gear'],
+    ['security', 'Keamanan Akun', 'fa-shield-halved'],
+    ['password', 'Ganti Password', 'fa-key']
+  ];
+  const menu = menuItems.map(([tab, label, icon]) => `<button onclick="switchVisitorTab('${tab}')" class="v-btn w-full shrink-0 text-left px-3 py-3 rounded-xl hover:bg-slate-50 transition-colors text-sm font-bold text-slate-600" data-vtab="${tab}"><i class="fas ${icon} w-5 mr-2 text-slate-400"></i>${label}</button>`).join('');
+
+  container.innerHTML = `<div class="space-y-5 animate-fade-in">
+    <section class="rounded-3xl bg-gradient-to-r from-blue-600 to-indigo-600 p-6 sm:p-8 text-white shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div><p class="text-xs font-bold uppercase tracking-wider text-blue-100">Dashboard Visitor</p><h3 class="text-2xl font-black mt-1">Halo, ${escapeHtml(safeText(currentUser.FullName, 'Visitor'))}</h3><p class="text-sm text-blue-100 mt-1">Kelola akun dan aktivitas Anda di sini.</p></div>
+      <button onclick="handleLogout()" class="inline-flex items-center justify-center gap-2 bg-white/15 hover:bg-white/25 px-4 py-3 rounded-xl font-bold text-sm"><i class="fas fa-right-from-bracket"></i> Logout</button>
+    </section>
+    <div class="public-visitor-layout">
+      <nav class="public-visitor-menu" aria-label="Menu akun Visitor">${menu}<div class="my-1 border-t border-slate-100"></div><button onclick="openHelpCenter()" class="w-full text-left px-3 py-3 rounded-xl hover:bg-blue-50 text-blue-600 font-bold text-sm"><i class="fas fa-book-open w-5 mr-2"></i>Pusat Panduan</button></nav>
+      <div id="public-visitor-content" class="public-visitor-content"></div>
+    </div>
+  </div>`;
+
+  switchVisitorTab('profile');
+}
+
+function isVideoMediaUrl(value) {
+  const url = safeUrl(value);
+  if (!url) return false;
+  return /\.(mp4|m4v|webm|ogv|ogg|mov|m3u8)(?:$|[?#])/i.test(url) ||
+    /(?:youtube\.com\/(?:watch|embed|shorts)|youtu\.be\/|(?:player\.)?vimeo\.com\/(?:video\/)?\d+)/i.test(url);
+}
+
+function buildPublicVideoMarkup(value, className = '') {
+  const url = safeUrl(value);
+  if (!url) return '';
+
+  let parsed;
+  try { parsed = new URL(url); } catch (error) { return ''; }
+  const host = parsed.hostname.toLowerCase();
+  let embedUrl = '';
+
+  if (host.includes('drive.google.com')) {
+    const id = parsed.pathname.match(/\/file\/d\/([^/]+)/)?.[1] || parsed.searchParams.get('id');
+    if (id) embedUrl = `https://drive.google.com/file/d/${encodeURIComponent(id)}/preview`;
+  } else if (host === 'youtu.be') {
+    embedUrl = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(parsed.pathname.slice(1))}`;
+  } else if (host.includes('youtube.com')) {
+    const id = parsed.searchParams.get('v') || parsed.pathname.match(/\/(?:embed|shorts)\/([^/]+)/)?.[1];
+    if (id) embedUrl = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}`;
+  } else if (host.includes('vimeo.com')) {
+    const id = parsed.pathname.match(/\/(\d+)/)?.[1];
+    if (id) embedUrl = `https://player.vimeo.com/video/${encodeURIComponent(id)}`;
+  }
+
+  if (embedUrl) {
+    return `<div class="public-video-frame ${className}"><iframe src="${escapeHtml(embedUrl)}" title="Video" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe></div>`;
+  }
+
+  return `<video class="public-video-player ${className}" controls preload="metadata" playsinline><source src="${escapeHtml(url)}">Browser Anda tidak mendukung pemutar video.</video>`;
+}
+
+function renderPublicMedia(item, imageValue, className = '') {
+  const imageOrMedia = imageValue || item.Image_URL || item.CoverImage_URL || item.Cover_URL || item.Thumbnail_URL;
+  const mediaType = String(item.Media_Type || item.MediaType || item.Type || item.Category || '').toLowerCase();
+  const explicitVideo = item.Video_URL || item.VideoURL || item.Media_URL || item.MediaURL || (mediaType.includes('video') ? imageOrMedia : '');
+  const videoUrl = explicitVideo || (isVideoMediaUrl(imageOrMedia) ? imageOrMedia : '');
+  if (videoUrl) return buildPublicVideoMarkup(videoUrl, className);
+
+  const imageUrl = safeUrl(imageOrMedia);
+  return imageUrl
+    ? `<img src="${escapeHtml(imageUrl)}" class="${className}" loading="lazy" alt="${escapeHtml(safeText(item.Title, 'Media'))}">`
+    : `<div class="${className} public-media-placeholder"><i class="fas fa-photo-film text-3xl"></i></div>`;
+}
+
+/* ================================================================
+   PUBLIC PORTFOLIO
+   ================================================================ */
+function renderPublicPortfolio(r) {
+
+  const e =
+    document.getElementById(
+      'public-portfolio-list'
+    );
+
+  if (!e) return;
+
+  const a = (Array.isArray(r) ? r : []).filter(x => {
+    const status = String(x.Status || '').trim().toLowerCase();
+    return !status || ['publish', 'published', 'active'].includes(status);
+  });
+
+  if (!a.length) {
+
+    renderEmpty(
+      e,
+      'Belum ada project Portfolio yang dipublikasikan. Periksa data pada sheet Portfolio dan pastikan Status bernilai publish atau active.'
+    );
+
+    return;
+  }
+
+  e.innerHTML =
+    a.slice(
+      0,
+      12
+    )
+    .map(
+      x => {
+
+        const media = renderPublicMedia(x, x.CoverImage_URL || x.Image_URL || x.ImageURL || x.Thumbnail_URL, 'h-48 w-full object-cover rounded-2xl mb-4');
+        const link = safeUrl(x.Link || x.Project_URL || x.URL);
+        const title = safeText(x.Title || x.Title_ID || x.Title_EN, 'Project');
+        const description = safeText(x.Description || x.Description_ID || x.Description_EN || x.Summary);
+
+        return `
+          <article class="bg-white p-5 rounded-3xl border shadow-sm flex flex-col">
+
+            ${media}
+
+            <h3 class="font-extrabold">
+              ${escapeHtml(title)}
+            </h3>
+
+            <p class="text-sm text-slate-500 mt-2 flex-1">
+              ${escapeHtml(description)}
+            </p>
+
+            ${
+              link
+                ? `<a
+                    href="${escapeHtml(link)}"
+                    target="_blank"
+                    rel="noopener"
+                    class="mt-4 text-blue-600 font-bold text-sm"
+                  >
+                    Lihat Project
+                  </a>`
+                : ''
+            }
+
+          </article>
+        `;
+      }
+    )
+    .join('');
+}
+
+/* ================================================================
+   PUBLIC CAREER
+   ================================================================ */
+function renderPublicCareer(r) {
+
+  const e =
+    document.getElementById(
+      'public-career-content'
+    );
+
+  if (!e) return;
+
+  const a =
+    (r || []).filter(isRecordPublished);
+
+  if (!a.length) {
+    e.className = 'w-full';
+    renderEmpty(
+      e,
+      'Belum ada data Career Center.'
+    );
+
+    return;
+  }
+
+  e.className =
+    'space-y-4';
+
+  e.innerHTML =
+    a.map(
+      x =>
+        `<article class="bg-white p-6 rounded-3xl border shadow-sm">
+
+          <div class="text-xs text-blue-600 font-bold">
+            ${escapeHtml(
+              safeText(
+                x.Year
+              )
+            )}
+          </div>
+
+          <h3 class="font-black text-lg mt-2">
+            ${escapeHtml(
+              safeText(
+                x.Title
+              )
+            )}
+          </h3>
+
+          <p class="text-slate-500 text-sm mt-1">
+            ${escapeHtml(
+              safeText(
+                x.Organization
+              )
+            )}
+          </p>
+
+          <p class="text-slate-500 text-sm mt-2 whitespace-pre-line">
+            ${escapeHtml(
+              safeText(
+                x.Description
+              )
+            )}
+          </p>
+
+        </article>`
+    )
+    .join('');
+}
+
+/* ================================================================
+   PUBLIC CONTENT ACTIONS (BLOG & GALLERY)
+   ================================================================ */
+function publicContentDomKey(contentType, contentId) {
+  return `${String(contentType || 'content').toLowerCase()}-${String(contentId || 'item').replace(/[^a-z0-9_-]/gi, '-')}`;
+}
+
+function inlineJsArg(value) {
+  const json = JSON.stringify(String(value ?? '')).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  return escapeHtml(json);
+}
+
+function readLocalPublicData(storageKey, fallback = {}) {
+  try {
+    return JSON.parse(localStorage.getItem(storageKey) || JSON.stringify(fallback));
+  } catch (error) {
+    return fallback;
+  }
+}
+
+function writeLocalPublicData(storageKey, value) {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(value));
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+function getPublicLikeStorageKey(contentType, contentId) {
+  const userKey = currentUser?.UserID || currentUser?.Email || 'public';
+  return `${userKey}:${contentType}:${contentId}`;
+}
+
+function getPublicContentId(item, contentType) {
+  const keys = contentType === 'Blog'
+    ? ['BlogID', 'PostID', 'ID', 'id']
+    : ['GalleryID', 'ID', 'id'];
+  const value = keys.map(key => item?.[key]).find(Boolean) || item?.Title || 'item';
+  return String(value);
+}
+
+function isPublicContentBookmarked(contentType, contentId) {
+  if (!currentUser) return false;
+  const userId = String(currentUser.UserID || currentUser.Email || '');
+  return (memoryCache.Bookmarks?.data || []).some(row =>
+    String(row.UserID || '') === userId &&
+    String(row.ContentID || '') === String(contentId) &&
+    String(row.ContentType || '').toLowerCase() === String(contentType).toLowerCase()
+  );
+}
+
+function updatePublicBookmarkButtons() {
+  document.querySelectorAll('.public-bookmark-action').forEach(button => {
+    const saved = isPublicContentBookmarked(button.dataset.contentType, button.dataset.contentId);
+    button.classList.toggle('is-saved', saved);
+    button.setAttribute('aria-pressed', String(saved));
+    button.innerHTML = `<i class="fas ${saved ? 'fa-bookmark' : 'fa-bookmark'}" aria-hidden="true"></i><span>${saved ? 'Tersimpan' : 'Simpan'}</span>`;
+  });
+}
+
+function buildPublicContentActions(item, contentType, contentId, downloadUrl = '', downloadText = '') {
+  const title = safeText(item?.Title, contentType);
+  const key = publicContentDomKey(contentType, contentId);
+  const likeKey = getPublicLikeStorageKey(contentType, contentId);
+  const likes = readLocalPublicData('zexraps_public_likes', {});
+  const liked = Boolean(likes[likeKey]);
+  const baseLikes = Math.max(0, Number(item?.Like_Count || item?.Likes || 0) || 0);
+  const saved = isPublicContentBookmarked(contentType, contentId);
+  const typeArg = inlineJsArg(contentType);
+  const idArg = inlineJsArg(contentId);
+  const titleArg = inlineJsArg(title);
+  const sectionArg = inlineJsArg(contentType.toLowerCase());
+  const downloadUrlArg = inlineJsArg(downloadUrl);
+  const downloadTextArg = inlineJsArg(downloadText);
+
+  return `<div class="public-content-actions" aria-label="Aksi konten">
+    <button type="button" class="public-content-action public-like-action ${liked ? 'is-liked' : ''}" data-liked="${liked}" data-base-count="${baseLikes}" aria-pressed="${liked}" aria-label="Sukai ${escapeHtml(title)}" onclick="togglePublicContentLike(this, ${typeArg}, ${idArg}, ${titleArg})"><i class="fas fa-heart" aria-hidden="true"></i><span>Like</span><span class="public-action-count" data-like-count>${baseLikes + (liked ? 1 : 0)}</span></button>
+    <button type="button" class="public-content-action" aria-label="Komentari ${escapeHtml(title)}" onclick="togglePublicContentComments(this, ${typeArg}, ${idArg})"><i class="fas fa-comment" aria-hidden="true"></i><span>Comment</span></button>
+    <button type="button" class="public-content-action" aria-label="Bagikan ${escapeHtml(title)}" onclick="sharePublicContent(${typeArg}, ${idArg}, ${titleArg})"><i class="fas fa-share-nodes" aria-hidden="true"></i><span>Share</span></button>
+    <button type="button" class="public-content-action public-bookmark-action ${saved ? 'is-saved' : ''}" data-content-type="${escapeHtml(contentType)}" data-content-id="${escapeHtml(contentId)}" aria-pressed="${saved}" aria-label="Simpan ${escapeHtml(title)}" onclick="savePublicContentBookmark(this, ${typeArg}, ${idArg}, ${titleArg}, ${sectionArg})"><i class="fas fa-bookmark" aria-hidden="true"></i><span>${saved ? 'Tersimpan' : 'Simpan'}</span></button>
+    <button type="button" class="public-content-action" aria-label="Unduh ${escapeHtml(title)}" onclick="downloadPublicContent(this, ${typeArg}, ${idArg}, ${titleArg}, ${downloadUrlArg}, ${downloadTextArg})"><i class="fas fa-download" aria-hidden="true"></i><span>Download</span></button>
+  </div>
+  <section id="public-comments-${key}" class="public-content-comments hidden" aria-label="Komentar untuk ${escapeHtml(title)}">
+    <div class="public-comment-list" id="public-comment-list-${key}"></div>
+    <label class="sr-only" for="public-comment-input-${key}">Tulis komentar</label>
+    <textarea id="public-comment-input-${key}" rows="2" maxlength="1000" placeholder="Tulis komentar..." class="public-comment-input"></textarea>
+    <div class="flex justify-end mt-2"><button type="button" class="public-comment-submit" onclick="submitPublicContentComment(${typeArg}, ${idArg}, ${titleArg})"><i class="fas fa-paper-plane mr-2"></i>Kirim Komentar</button></div>
+  </section>`;
+}
+
+async function recordPublicContentAction(action, contentType, contentId, title, details = '') {
+  const user = currentUser?.UserID || currentUser?.Email || currentGuest?.Email || currentGuest?.FullName || 'Public';
+  const description = `${contentType} | ${title} | ID: ${contentId}${details ? ` | ${details}` : ''}`;
+  try {
+    const result = await apiCall('POST', {
+      action: 'logActivity',
+      user,
+      data: { action, description }
+    });
+    if (currentUser && result?.status === 'success') invalidateCache('System_Logs');
+    return result?.status === 'success';
+  } catch (error) {
+    console.warn(`Gagal mencatat aktivitas ${action}:`, error);
+    return false;
+  }
+}
+
+function togglePublicContentLike(button, contentType, contentId, title) {
+  const likes = readLocalPublicData('zexraps_public_likes', {});
+  const likeKey = getPublicLikeStorageKey(contentType, contentId);
+  const liked = !Boolean(likes[likeKey]);
+  likes[likeKey] = liked;
+  writeLocalPublicData('zexraps_public_likes', likes);
+
+  const baseCount = Math.max(0, Number(button.dataset.baseCount || 0) || 0);
+  button.dataset.liked = String(liked);
+  button.classList.toggle('is-liked', liked);
+  button.setAttribute('aria-pressed', String(liked));
+  const count = button.querySelector('[data-like-count]');
+  if (count) count.textContent = String(baseCount + (liked ? 1 : 0));
+  recordPublicContentAction(liked ? 'CONTENT_LIKE' : 'CONTENT_UNLIKE', contentType, contentId, title);
+}
+
+function readPublicContentComments(contentType, contentId) {
+  const comments = readLocalPublicData('zexraps_public_comments', {});
+  return Array.isArray(comments[`${contentType}:${contentId}`]) ? comments[`${contentType}:${contentId}`] : [];
+}
+
+function renderPublicContentComments(contentType, contentId) {
+  const key = publicContentDomKey(contentType, contentId);
+  const list = document.getElementById(`public-comment-list-${key}`);
+  if (!list) return;
+  const comments = readPublicContentComments(contentType, contentId);
+  list.innerHTML = comments.length
+    ? comments.map(comment => `<article class="public-comment-item"><p class="font-bold text-slate-800">${escapeHtml(comment.name || 'Pengunjung')}</p><p class="text-sm text-slate-600 mt-1 whitespace-pre-wrap">${escapeHtml(comment.text || '')}</p><time class="text-[10px] text-slate-400 mt-2 block">${escapeHtml(comment.date || '')}</time></article>`).join('')
+    : '<p class="text-xs text-slate-400 py-2">Belum ada komentar di perangkat ini.</p>';
+}
+
+function togglePublicContentComments(button, contentType, contentId) {
+  const panel = document.getElementById(`public-comments-${publicContentDomKey(contentType, contentId)}`);
+  if (!panel) return;
+  const willOpen = panel.classList.contains('hidden');
+  panel.classList.toggle('hidden', !willOpen);
+  button.setAttribute('aria-expanded', String(willOpen));
+  if (willOpen) renderPublicContentComments(contentType, contentId);
+}
+
+async function submitPublicContentComment(contentType, contentId, title) {
+  const key = publicContentDomKey(contentType, contentId);
+  const input = document.getElementById(`public-comment-input-${key}`);
+  const text = String(input?.value || '').trim();
+  if (!text) return showToast('Tulis komentar terlebih dahulu.', 'warning');
+
+  const comments = readLocalPublicData('zexraps_public_comments', {});
+  const comment = {
+    name: safeText(currentUser?.FullName || currentGuest?.FullName, 'Pengunjung'),
+    text,
+    date: new Date().toLocaleString('id-ID')
+  };
+  const commentKey = `${contentType}:${contentId}`;
+  comments[commentKey] = [...(Array.isArray(comments[commentKey]) ? comments[commentKey] : []), comment];
+  const savedLocally = writeLocalPublicData('zexraps_public_comments', comments);
+  if (input) input.value = '';
+  renderPublicContentComments(contentType, contentId);
+  const savedToAccount = await recordPublicContentAction('CONTENT_COMMENT', contentType, contentId, title, text);
+  if (savedToAccount) showToast('Komentar berhasil dikirim dan tercatat di aktivitas.', 'success');
+  else showToast(savedLocally ? 'Komentar tersimpan di perangkat ini.' : 'Komentar belum dapat disimpan.', savedLocally ? 'info' : 'error');
+}
+
+async function sharePublicContent(contentType, contentId, title) {
+  const shareData = { title, text: `Lihat ${contentType}: ${title}`, url: location.href };
+  try {
+    if (navigator.share) {
+      await navigator.share(shareData);
+    } else if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(shareData.url);
+      showToast('Tautan berhasil disalin.', 'success');
+    } else {
+      const input = document.createElement('textarea');
+      input.value = shareData.url;
+      input.style.position = 'fixed';
+      input.style.opacity = '0';
+      document.body.appendChild(input);
+      input.select();
+      const copied = document.execCommand('copy');
+      input.remove();
+      if (!copied) throw new Error('Clipboard tidak tersedia.');
+      showToast('Tautan berhasil disalin.', 'success');
+    }
+    recordPublicContentAction('CONTENT_SHARE', contentType, contentId, title);
+  } catch (error) {
+    if (error?.name !== 'AbortError') showToast('Tautan tidak dapat dibagikan.', 'error');
+  }
+}
+
+async function savePublicContentBookmark(button, contentType, contentId, title, section) {
+  const action = { action: 'bookmark', contentType, contentId, title, section };
+  if (!currentUser) {
+    pendingContentAction = action;
+    pendingProtectedDocumentsAccess = false;
+    switchView('login');
+    showToast('Login Visitor diperlukan untuk menyimpan konten.', 'info');
+    return;
+  }
+
+  const userId = String(currentUser.UserID || currentUser.Email || '');
+  if (!userId) return showToast('ID akun Visitor tidak ditemukan.', 'error');
+  toggleLoader(true);
+  try {
+    const result = await getCachedData('Bookmarks', true);
+    const rows = result.data || [];
+    const existing = rows.some(row =>
+      String(row.UserID || '') === userId &&
+      String(row.ContentID || '') === String(contentId) &&
+      String(row.ContentType || '').toLowerCase() === String(contentType).toLowerCase()
+    );
+    if (!existing) {
+      const response = await apiCall('POST', {
+        action: 'insert',
+        sheet: 'Bookmarks',
+        user: userId,
+        data: {
+          UserID: userId,
+          ContentID: String(contentId),
+          ContentType: String(contentType),
+          Date: new Date().toISOString(),
+          Status: 'bookmark'
+        }
+      });
+      if (response?.status !== 'success') throw new Error(response?.message || 'Bookmark gagal disimpan.');
+    }
+
+    const savedRow = {
+      UserID: userId,
+      ContentID: String(contentId),
+      ContentType: String(contentType),
+      Date: new Date().toISOString(),
+      Status: 'bookmark'
+    };
+    memoryCache.Bookmarks = { ...result, status: 'success', data: existing ? rows : [...rows, savedRow] };
+    cacheTimestamps.Bookmarks = Date.now();
+    updatePublicBookmarkButtons();
+    showToast(existing ? 'Konten ini sudah ada di Bookmark Visitor.' : 'Konten tersimpan di Bookmark Visitor.', 'success');
+  } catch (error) {
+    console.error('Gagal menyimpan bookmark:', error);
+    showToast(error.message || 'Bookmark gagal disimpan.', 'error');
+  } finally {
+    toggleLoader(false);
+  }
+}
+
+function downloadPublicContent(button, contentType, contentId, title, downloadUrl, downloadText) {
+  if (!currentUser) {
+    pendingContentAction = { action: 'download', contentType, contentId, title, section: contentType.toLowerCase() };
+    pendingProtectedDocumentsAccess = false;
+    switchView('login');
+    showToast('Login Visitor diperlukan untuk mengunduh konten.', 'info');
+    return;
+  }
+
+  const safeDownloadUrl = safeUrl(downloadUrl);
+  const fileBaseName = String(title || contentType).replace(/[^a-z0-9_-]+/gi, '-').replace(/^-|-$/g, '').slice(0, 80) || 'konten';
+  let fileExtension = safeDownloadUrl ? '.bin' : '.txt';
+  if (safeDownloadUrl) {
+    try {
+      fileExtension = new URL(safeDownloadUrl, location.href).pathname.match(/\.[a-z0-9]{1,8}$/i)?.[0] || '.bin';
+    } catch (error) {}
+  }
+  const fileName = `${fileBaseName}${fileExtension}`;
+  const anchor = document.createElement('a');
+  let objectUrl = '';
+  if (safeDownloadUrl) {
+    anchor.href = safeDownloadUrl;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener';
+    anchor.download = fileName;
+  } else {
+    const blob = new Blob([`\uFEFF${title}\n\n${downloadText || ''}`], { type: 'text/plain;charset=utf-8' });
+    objectUrl = URL.createObjectURL(blob);
+    anchor.href = objectUrl;
+    anchor.download = fileName;
+  }
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  if (objectUrl) setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+  recordPublicContentAction('CONTENT_DOWNLOAD', contentType, contentId, title).then(recorded => {
+    showToast(recorded ? 'Unduhan tercatat di Riwayat Download Visitor.' : 'Unduhan dimulai, tetapi gagal dicatat di Riwayat Download.', recorded ? 'success' : 'warning');
+  });
+}
+
+function completePendingContentAction(action) {
+  pendingContentAction = null;
+  navigateTo('public', action.section || 'home', true);
+  if (action.action === 'bookmark') {
+    setTimeout(() => savePublicContentBookmark(null, action.contentType, action.contentId, action.title, action.section), 150);
+  } else {
+    setTimeout(() => showToast('Login berhasil. Tombol Download sekarang aktif; tekan lagi untuk mengunduh.', 'success'), 150);
+  }
+}
+
+/* ================================================================
+   PUBLIC GALLERY
+   ================================================================ */
+function formatPublicUploadDate(item) {
+  const dateValue = [
+    item?.Upload_Date,
+    item?.UploadDate,
+    item?.Uploaded_At,
+    item?.UploadedAt,
+    item?.Date_Uploaded,
+    item?.Created_At,
+    item?.CreatedAt,
+    item?.Timestamp,
+    item?.Date,
+    item?.Tanggal,
+    item?.Waktu,
+    item?.PublishDate
+  ].map(value => String(value || '').trim()).find(Boolean);
+
+  if (!dateValue) return 'Belum tersedia';
+
+  const dmy = dateValue.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  const parsedDate = dmy
+    ? new Date(Date.UTC(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1])))
+    : new Date(dateValue);
+  if (Number.isNaN(parsedDate.getTime())) return safeText(dateValue);
+
+  return new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'Asia/Jakarta'
+  }).format(parsedDate);
+}
+
+function publicUploadDateMarkup(item) {
+  return `<p class="public-upload-date"><i class="fas fa-calendar-days" aria-hidden="true"></i><span>Tanggal Upload: ${escapeHtml(formatPublicUploadDate(item))}</span></p>`;
+}
+
+function renderPublicGallery(r) {
+
+  const e = document.getElementById('public-gallery-content');
+  if (!e) return;
+
+  const items = (r || []).filter(isRecordPublished);
+  if (!items.length) return renderEmpty(e, 'Belum ada gallery.');
+
+  e.innerHTML = items.map(item => {
+    const mediaUrl = safeUrl(item.Video_URL || item.VideoURL || item.Media_URL || item.MediaURL || item.Image_URL);
+    const media = renderPublicMedia(item, item.Image_URL, 'w-full h-64 object-cover');
+    const title = safeText(item.Title, 'Gallery');
+    const description = safeText(item.Description);
+    const id = getPublicContentId(item, 'Gallery');
+    return `<article class="bg-white rounded-3xl border shadow-sm overflow-hidden public-content-card">
+      ${media}
+      <div class="p-5">
+        <h3 class="font-black">${escapeHtml(title)}</h3>
+        <p class="text-sm text-slate-500 mt-2 whitespace-pre-line">${escapeHtml(description)}</p>
+        ${publicUploadDateMarkup(item)}
+        ${buildPublicContentActions(item, 'Gallery', id, mediaUrl, description || title)}
+      </div>
+    </article>`;
+  }).join('');
+  updatePublicBookmarkButtons();
+}
+
+/* ================================================================
+   PUBLIC BLOG
+   ================================================================ */
+function renderPublicBlog(r) {
+
+  const e = document.getElementById('public-blog-content');
+  if (!e) return;
+
+  const items = (r || []).filter(isRecordPublished);
+  if (!items.length) return renderEmpty(e, 'Belum ada artikel blog.');
+
+  e.innerHTML = items.map(item => {
+    const title = safeText(item.Title, 'Blog');
+    const body = safeText(item.Excerpt || item.Content);
+    const downloadText = safeText(item.Content || item.Excerpt || body);
+    const cover = renderPublicMedia(item, item.CoverImage_URL || item.Image_URL || item.Cover_URL || item.Thumbnail_URL, 'w-full h-56 object-cover rounded-2xl mb-5');
+    const downloadUrl = safeUrl(item.Download_URL || item.File_URL || item.Attachment_URL || item.Document_URL || item.Video_URL || item.VideoURL || item.Media_URL || item.MediaURL);
+    const id = getPublicContentId(item, 'Blog');
+    return `<article class="bg-white p-6 rounded-3xl border shadow-sm public-content-card">
+      ${cover}
+      <h3 class="font-black text-xl mt-2">${escapeHtml(title)}</h3>
+      <p class="text-sm text-slate-500 mt-3 whitespace-pre-line">${escapeHtml(body)}</p>
+      ${publicUploadDateMarkup(item)}
+      ${buildPublicContentActions(item, 'Blog', id, downloadUrl, downloadText || title)}
+    </article>`;
+  }).join('');
+  updatePublicBookmarkButtons();
+}
+
+/* ================================================================
+   PUBLIC DOCUMENTS
+   ================================================================ */
+function renderPublicDocuments(r) {
+
+  const e =
+    document.getElementById(
+      'public-documents-content'
+    );
+
+  if (!e) return;
+
+  const rows =
+    (currentUser ? r : []).filter(isRecordPublished);
+
+  const protectedRows =
+    rows.filter(
+      x =>
+        /cv|curriculum|lamaran|surat lamaran|resume|resume kerja/i
+          .test(
+            String(
+              x.Title || ''
+            ) +
+            ' ' +
+            String(
+              x.Description || ''
+            )
+          )
+    );
+
+  const normalRows =
+    rows.filter(
+      x =>
+        !protectedRows.includes(x)
+    );
+
+  const protectedCard =
+    `<div class="protected-card mb-6">
+
+      <div class="flex items-start gap-4">
+
+        <div class="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center shrink-0">
+          <i class="fas fa-shield-halved"></i>
+        </div>
+
+        <div class="flex-1">
+
+          <h3 class="font-black text-xl">
+            CV & Lamaran Kerja
+          </h3>
+
+          <p class="text-sm text-blue-100 mt-2">
+            Login terlebih dahulu, lalu selesaikan verifikasi wajah untuk membuka CV dan dokumen lamaran kerja.
+          </p>
+
+          <button
+            onclick="requestProtectedDocuments()"
+            class="mt-5 bg-white text-slate-900 px-5 py-3 rounded-xl font-black text-xs"
+          >
+            ${
+              currentUser
+                ? 'Lanjutkan Verifikasi'
+                : 'Login untuk Membuka'
+            }
+          </button>
+
+        </div>
+
+      </div>
+
+    </div>`;
+
+  const normal =
+    normalRows
+      .map(
+        x => {
+
+          const u =
+            safeUrl(
+              x.File_URL
+            );
+
+          return `
+            <article class="bg-white p-5 rounded-3xl border shadow-sm">
+
+              <div class="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                <i class="fas fa-file-lines"></i>
+              </div>
+
+              <h3 class="font-black mt-4">
+                ${escapeHtml(
+                  safeText(
+                    x.Title,
+                    'Dokumen'
+                  )
+                )}
+              </h3>
+
+              <p class="text-sm text-slate-500 mt-2">
+                ${escapeHtml(
+                  safeText(
+                    x.Description
+                  )
+                )}
+              </p>
+
+              ${
+                u
+                  ? `<a
+                      href="${escapeHtml(u)}"
+                      target="_blank"
+                      rel="noopener"
+                      class="inline-flex mt-4 bg-blue-600 text-white px-4 py-2 rounded-xl text-xs font-bold"
+                    >
+                      Buka Dokumen
+                    </a>`
+                  : ''
+              }
+
+            </article>
+          `;
+        }
+      )
+      .join('');
+
+  e.className = 'space-y-6';
+  e.innerHTML =
+    protectedCard +
+    (
+      normal
+        ? `<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            ${normal}
+          </div>`
+        : ''
+    );
+}
+
+/* ================================================================
+   CHAT PUBLIK DI BAGIAN KONTEN (TANPA WIDGET MENGAMBANG)
+   ================================================================ */
+function renderPublicContact(r) {
+    const e = document.getElementById('public-chat-content') || document.getElementById('public-contact-content');
+    if (!e) return;
+    e.className = 'public-chat-content';
+
+    if (!getChatIdentity()) {
+        e.innerHTML = `<div class="public-chat-prompt"><i class="fas fa-comments text-5xl text-emerald-500 mb-4"></i><h2 class="text-xl font-black mb-2 text-slate-800">Chat Publik</h2><p class="text-sm text-slate-500 mb-5">Isi buku tamu terlebih dahulu untuk mulai menggunakan chat.</p><button onclick="navigateTo('attendance')" class="bg-emerald-500 hover:bg-emerald-600 text-white px-5 py-3 rounded-xl font-bold text-sm shadow-lg">Isi Buku Tamu</button></div>`;
+        return;
+    }
+    
+    e.innerHTML = `<div class="w-full h-full min-h-0">${buildChatUI('public')}</div>`;
+    activeChatRoom = 'Global';
+    switchChatRoom('Global');
+    if (typeof chatSyncTimer !== 'undefined' && chatSyncTimer) clearInterval(chatSyncTimer);
+    chatSyncTimer = setInterval(syncChatMessages, 5000);
+}
+
+/* ================================================================
+   DYNAMIC MENU
+   ================================================================ */
+async function renderDynamicMenu() {
+  const res = await getCachedData('Dynamic_Menu');
+  const allRows = (res.data || []).slice().sort((a, b) => Number(a.Position || 0) - Number(b.Position || 0));
+  const rows = allRows.filter(row => isFooterRecordActive(row));
+
+  const desktop = document.getElementById('public-desktop-menu');
+  const mobile = document.getElementById('mobile-menu');
+  const footerSiteMap = document.getElementById('footer-site-map');
+
+  const coreItems = PUBLIC_CORE_MENU_ITEMS.map(item => ({ ...item }));
+  const coreKeys = new Set(coreItems.map(item => item.key));
+  const coreOverrides = new Map();
+  allRows.forEach(row => {
+    if (isFooterMenuSection(row.Section)) return;
+    const key = getPublicCoreMenuKey(row.Section);
+    if (key) coreOverrides.set(key, row);
+  });
+  const managedCoreItems = coreItems.map(item => {
+    const override = coreOverrides.get(item.key);
+    if (!override) return item;
+    if (!isFooterRecordActive(override)) return null;
+    const icon = safeText(override.Icon, item.icon);
+    return {
+      ...item,
+      label: safeText(override.Label, item.label),
+      icon: /^[a-z0-9\s-]+$/i.test(icon) ? icon : item.icon,
+      position: Number(override.Position || item.position)
+    };
+  }).filter(Boolean);
+  const excludedKeys = new Set(['career', 'careertimeline', 'chat', 'contact', 'cv', 'cvlamaran', 'cvdanlamarankerja', 'cv&lamarankerja', 'lamaran']);
+  const customItems = rows.map(row => {
+    const rawSection = String(row.Section || '').trim();
+    if (isFooterMenuSection(rawSection)) return null;
+    const normalizedKey = normalizeDynamicMenuSection(rawSection);
+    const key = rawSection.toLowerCase().replace(/_/g, ' ');
+    const label = safeText(row.Label, rawSection || 'Menu');
+    const url = safeUrl(row.URL);
+    if (!normalizedKey || excludedKeys.has(normalizedKey) || coreKeys.has(normalizedKey) || getPublicCoreMenuKey(rawSection)) return null;
+    const icon = safeText(row.Icon, 'fa-link');
+    return { key, label, icon: /^[a-z0-9\s-]+$/i.test(icon) ? icon : 'fa-link', url, position: Number(row.Position || 100) };
+  }).filter(Boolean);
+
+  const items = [...managedCoreItems, ...customItems].sort((a, b) => Number(a.position || 0) - Number(b.position || 0));
+  const build = (isMobile, isFooter = false) => items.map(item => {
+    const icon = `<i class="fas ${item.icon}" aria-hidden="true"></i>`;
+    const accessibilityLabel = escapeHtml(item.label);
+    const isActive = item.key === currentPublicSection;
+    const baseClass = isFooter ? 'footer-nav-icon' : (isMobile ? 'mobile-menu-custom' : 'nav-btn nav-icon-btn');
+    const itemClass = isActive ? `${baseClass} active${!isFooter && !isMobile ? ' text-blue-600' : ''}` : baseClass;
+    if (item.url) {
+      return `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener" class="${itemClass}" aria-label="${accessibilityLabel}" title="${accessibilityLabel}">${icon}<span class="sr-only">${accessibilityLabel}</span></a>`;
+    }
+    return `<button onclick="switchPublicSection(this.dataset.sec)" data-sec="${escapeHtml(item.key)}" aria-label="${accessibilityLabel}" title="${accessibilityLabel}" class="${itemClass}">${icon}<span class="sr-only">${accessibilityLabel}</span></button>`;
+  }).join('');
+
+  if (desktop) desktop.innerHTML = build(false);
+  if (mobile) mobile.innerHTML = build(true);
+  if (footerSiteMap) footerSiteMap.innerHTML = build(false, true);
+}
+/* ================================================================
+   PUBLIC BANNERS
+   ================================================================ */
+function renderPublicBanners() {
+
+  const slot =
+    document.getElementById(
+      'public-banner-slot'
+    );
+
+  if (!slot) return;
+
+  const rows =
+    (
+      memoryCache.Banners?.data ||
+      []
+    )
+    .filter(isRecordPublished)
+    .sort(
+      (a, b) =>
+        Number(
+          a.Position || 0
+        ) -
+        Number(
+          b.Position || 0
+        )
+    );
+
+  if (!rows.length) {
+
+    slot.classList.add(
+      'hidden'
+    );
+
+    slot.innerHTML = '';
+
+    return;
+  }
+
+  slot.classList.remove(
+    'hidden'
+  );
+
+  slot.innerHTML =
+    rows
+      .map(
+        x => {
+
+          const img =
+            safeUrl(
+              x.Image_URL
+            );
+
+          const u =
+            safeUrl(
+              x.Button_URL
+            );
+
+          return `
+            <article class="public-banner">
+
+              ${
+                img
+                  ? `<img
+                      src="${escapeHtml(img)}"
+                      alt=""
+                    >`
+                  : ''
+              }
+
+              <div class="p-5">
+
+                <h3 class="font-black text-lg">
+                  ${escapeHtml(
+                    safeText(
+                      x.Title
+                    )
+                  )}
+                </h3>
+
+                <p class="text-sm text-slate-500 mt-2">
+                  ${escapeHtml(
+                    safeText(
+                      x.Description
+                    )
+                  )}
+                </p>
+
+                ${
+                  u
+                    ? `<a
+                        href="${escapeHtml(u)}"
+                        target="_blank"
+                        rel="noopener"
+                        class="inline-flex mt-4 bg-blue-600 text-white px-4 py-2 rounded-xl text-xs font-bold"
+                      >
+                        ${escapeHtml(
+                          safeText(
+                            x.Button_Text,
+                            'Buka'
+                          )
+                        )}
+                      </a>`
+                    : ''
+                }
+
+              </div>
+
+            </article>
+          `;
+        }
+      )
+      .join('');
+}
+
+/* ================================================================
+   PUBLIC POPUP
+   ================================================================ */
+function renderPublicPopup() {
+
+  const root =
+    document.getElementById(
+      'public-popup-root'
+    );
+
+  if (!root) return;
+
+  const rows =
+    (
+      memoryCache.Popups?.data ||
+      []
+    )
+    .filter(isRecordPublished);
+
+  const now =
+    new Date();
+
+  const active =
+    rows.find(
+      x => {
+
+        const a =
+          x.StartDate
+            ? new Date(
+                x.StartDate
+              )
+            : null;
+
+        const b =
+          x.EndDate
+            ? new Date(
+                x.EndDate
+              )
+            : null;
+
+        return (
+          (!a ||
+            isNaN(a) ||
+            now >= a) &&
+          (!b ||
+            isNaN(b) ||
+            now <= b)
+        );
+      }
+    );
+
+  const popupKey = 'zexraps_popup_' + (active?.PopupID || active?.ID || active?.Title || '');
+  if (
+    !active ||
+    sessionStorage.getItem(popupKey)
+  ) {
+    return;
+  }
+  activePopupStorageKey = popupKey;
+
+  const img =
+    safeUrl(
+      active.Image_URL
+    );
+
+  const u =
+    safeUrl(
+      active.Button_URL
+    );
+
+  root.classList.remove(
+    'hidden'
+  );
+
+  root.innerHTML =
+    `<div
+      class="public-popup-overlay"
+      onclick="closePublicPopup()"
+    >
+
+      <div
+        class="public-popup-card"
+        onclick="event.stopPropagation()"
+      >
+
+        ${
+          img
+            ? `<img
+                src="${escapeHtml(img)}"
+                class="w-full max-h-64 object-cover"
+                alt=""
+              >`
+            : ''
+        }
+
+        <div class="p-7">
+
+          <div class="flex justify-between gap-4">
+
+            <h3 class="text-xl font-black text-slate-900">
+              ${escapeHtml(
+                safeText(
+                  active.Title
+                )
+              )}
+            </h3>
+
+            <button
+              onclick="closePublicPopup()"
+              class="text-slate-400 text-xl"
+            >
+              &times;
+            </button>
+
+          </div>
+
+          <div class="text-sm text-slate-600 mt-4 whitespace-pre-line">
+            ${escapeHtml(
+              safeText(
+                active.Content
+              )
+            )}
+          </div>
+
+          ${
+            u
+              ? `<a
+                  href="${escapeHtml(u)}"
+                  target="_blank"
+                  rel="noopener"
+                  class="inline-flex mt-6 bg-blue-600 text-white px-5 py-3 rounded-xl font-bold text-sm"
+                >
+                  ${escapeHtml(
+                    safeText(
+                      active.Button_Text,
+                      'Lanjutkan'
+                    )
+                  )}
+                </a>`
+              : ''
+          }
+
+        </div>
+
+      </div>
+
+    </div>`;
+}
+
+function closePublicPopup() {
+
+  const root =
+    document.getElementById(
+      'public-popup-root'
+    );
+
+  if (root) {
+
+    root.classList.add(
+      'hidden'
+    );
+
+    root.innerHTML = '';
+  }
+
+  if (activePopupStorageKey) {
+    sessionStorage.setItem(activePopupStorageKey, '1');
+    activePopupStorageKey = '';
+  }
+}
+
+/* ================================================================
+   RESET UI KAMERA & AUTH PANEL (BUG 3 FIXED)
+   ================================================================ */

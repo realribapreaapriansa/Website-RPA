@@ -16,8 +16,8 @@
   
   <!-- Link ke file CSS yang baru dibuat -->
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="css/public.css">
   <link rel="stylesheet" href="css/auth.css">
-  <link rel="stylesheet" href="css/admin.css">
 </head>
 
 <!-- address bar HP agar tidak terpotong ke bawah -->
@@ -63,9 +63,9 @@
         <!-- Header Modal & Search Bar -->
         <div class="bg-slate-900 p-8 shrink-0 text-white relative overflow-hidden">
            <div class="absolute -top-20 -right-20 w-64 h-64 bg-blue-500/20 rounded-full blur-3xl"></div>
-           <button onclick="closeHelpCenter()" class="absolute top-6 right-6 text-slate-400 hover:text-white text-3xl leading-none font-bold z-10">&times;</button>
+           <button onclick="closeHelpCenter()" aria-label="Tutup Help Center" class="absolute top-6 right-6 w-10 h-10 flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-white/10 text-3xl leading-none font-bold z-20 transition-colors">&times;</button>
            
-           <div class="relative z-10">
+           <div class="relative z-10 pr-12">
               <h2 class="text-3xl font-black flex items-center gap-3">
                  <i class="fas fa-book-open text-blue-400"></i> Help Center
               </h2>
@@ -664,5 +664,14 @@
   <script src="js/app-config.js"></script>
   <script src="js/api-client.js"></script>
   <script src="script.js"></script>
+  <script src="js/attendance.js"></script>
+  <script src="js/visitor.js"></script>
+  <script src="js/navigation.js"></script>
+  <script src="js/public-content.js"></script>
+  <script src="js/admin.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/help-refresh.js"></script>
+  <script src="js/admin-dashboard.js"></script>
+  <script src="js/chat.js"></script>
 </body>
 </html>
