@@ -196,6 +196,8 @@ async function renderPublicContent(
    ================================================================ */
 let publicStatsSnapshot = { attendance: [], accounts: [] };
 let publicStatsSyncTimer = null;
+let selectedPublicStatsDate = '';
+let publicStatsRequestSequence = 0;
 
 function publicStatsDateKey(item) {
   if (!item || typeof item !== 'object') return 'undated';
@@ -231,6 +233,12 @@ function publicStatsDateLabel(dateKey, long = false) {
     : `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
 }
 
+function publicStatsCompactDateLabel(dateKey) {
+  if (dateKey === 'undated') return 'Tanpa';
+  const [year, month, day] = dateKey.split('-');
+  return `${Number(day)}/${Number(month)}/${year.slice(-2)}`;
+}
+
 function buildPublicStatsDashboard(attendance, accounts) {
   const grouped = new Map();
   const addRows = (rows, series) => (Array.isArray(rows) ? rows : []).forEach(row => {
@@ -252,13 +260,13 @@ function buildPublicStatsDashboard(attendance, accounts) {
   const maximum = Math.max(1, ...dates.map(date => Math.max(grouped.get(date).attendance.length, grouped.get(date).accounts.length)));
   const tickStep = Math.max(1, Math.ceil(maximum / 5));
   const scaleMaximum = tickStep * 5;
-  const left = 58;
-  const top = 22;
-  const plotHeight = 210;
+  const left = 48;
+  const top = 18;
+  const plotHeight = 185;
   const bottom = top + plotHeight;
-  const groupWidth = 60;
-  const width = left + dates.length * groupWidth + 24;
-  const height = 316;
+  const groupWidth = 44;
+  const width = left + dates.length * groupWidth + 12;
+  const height = 224;
   const ticks = Array.from({ length: 6 }, (_, index) => index * tickStep);
 
   const grid = ticks.map(value => {
@@ -269,7 +277,7 @@ function buildPublicStatsDashboard(attendance, accounts) {
   const bars = dates.map((dateKey, index) => {
     const values = grouped.get(dateKey);
     const center = left + index * groupWidth + groupWidth / 2;
-    const barWidth = 22;
+    const barWidth = 15;
     const gap = 2;
     const attendanceHeight = (values.attendance.length / scaleMaximum) * plotHeight;
     const accountHeight = (values.accounts.length / scaleMaximum) * plotHeight;
@@ -278,10 +286,11 @@ function buildPublicStatsDashboard(attendance, accounts) {
     const dateAttr = escapeHtml(dateKey);
     const label = publicStatsDateLabel(dateKey);
     const keydown = "if(event.key==='Enter'||event.key===' '){event.preventDefault();showPublicStatsDetails(this.dataset.date)}";
-    return `<g class="public-chart-date-group">
-      <rect class="public-chart-bar public-chart-bar-attendance" x="${center - barWidth - gap / 2}" y="${attendanceY}" width="${barWidth}" height="${Math.max(0, attendanceHeight)}" rx="5" data-date="${dateAttr}" tabindex="0" role="button" aria-label="Buku Tamu, ${escapeHtml(label)}: ${values.attendance.length}" onclick="showPublicStatsDetails(this.dataset.date)" onkeydown="${keydown}"><title>Buku Tamu · ${escapeHtml(label)} · ${values.attendance.length}</title></rect>
-      <rect class="public-chart-bar public-chart-bar-accounts" x="${center + gap / 2}" y="${accountY}" width="${barWidth}" height="${Math.max(0, accountHeight)}" rx="5" data-date="${dateAttr}" tabindex="0" role="button" aria-label="Akun Terdaftar, ${escapeHtml(label)}: ${values.accounts.length}" onclick="showPublicStatsDetails(this.dataset.date)" onkeydown="${keydown}"><title>Akun Terdaftar · ${escapeHtml(label)} · ${values.accounts.length}</title></rect>
-      <text x="${center}" y="${bottom + 21}" class="public-chart-x-label" text-anchor="middle">${escapeHtml(label)}</text>
+    return `<g class="public-chart-date-group" data-date="${dateAttr}" tabindex="0" role="button" aria-pressed="false" aria-label="Statistik ${escapeHtml(label)}. Buku Tamu: ${values.attendance.length}; Akun Terdaftar: ${values.accounts.length}" onclick="showPublicStatsDetails(this.dataset.date)" onkeydown="${keydown}">
+      <rect class="public-chart-date-hit-area" x="${center - groupWidth / 2}" y="${top}" width="${groupWidth}" height="${plotHeight}" aria-hidden="true"/>
+      <rect class="public-chart-bar public-chart-bar-attendance" x="${center - barWidth - gap / 2}" y="${attendanceY}" width="${barWidth}" height="${Math.max(0, attendanceHeight)}" rx="4"><title>Buku Tamu · ${escapeHtml(label)} · ${values.attendance.length}</title></rect>
+      <rect class="public-chart-bar public-chart-bar-accounts" x="${center + gap / 2}" y="${accountY}" width="${barWidth}" height="${Math.max(0, accountHeight)}" rx="4"><title>Akun Terdaftar · ${escapeHtml(label)} · ${values.accounts.length}</title></rect>
+      <text x="${center}" y="${bottom - 6}" class="public-chart-x-label" text-anchor="middle" aria-hidden="true">${escapeHtml(publicStatsCompactDateLabel(dateKey))}</text>
     </g>`;
   }).join('');
 
@@ -289,9 +298,9 @@ function buildPublicStatsDashboard(attendance, accounts) {
     <div class="public-stats-heading"><div><p class="text-xs font-bold uppercase tracking-wider text-blue-600">Grafik Batang</p><h2 id="public-stats-heading" class="text-xl font-black text-slate-900 mt-1">Statistik Pengunjung</h2><p class="text-xs text-slate-500 mt-1">Klik batang untuk melihat data pada tanggal tersebut.</p></div><i class="fas fa-chart-column text-blue-500 text-2xl" aria-hidden="true"></i></div>
     <div class="public-chart-legend"><span><i class="public-chart-legend-dot public-chart-bar-attendance"></i>Buku Tamu</span><span><i class="public-chart-legend-dot public-chart-bar-accounts"></i>Registrasi Akun</span></div>
     <div class="public-chart-scroll"><svg class="public-stats-chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Grafik batang jumlah Buku Tamu dan Akun Terdaftar per tanggal">
-      ${grid}<line x1="${left}" y1="${top}" x2="${left}" y2="${bottom}" class="public-chart-axis"/><line x1="${left}" y1="${bottom}" x2="${width - 12}" y2="${bottom}" class="public-chart-axis"/>
-      <text x="15" y="${top + plotHeight / 2}" class="public-chart-axis-title" text-anchor="middle" transform="rotate(-90 15 ${top + plotHeight / 2})">Jumlah Data</text>
-      ${bars}<text x="${(left + width - 12) / 2}" y="${height - 8}" class="public-chart-axis-title" text-anchor="middle">Tanggal / Bulan / Tahun</text>
+      ${grid}<line x1="${left}" y1="${top}" x2="${left}" y2="${bottom}" class="public-chart-axis"/><line x1="${left}" y1="${bottom}" x2="${width - 8}" y2="${bottom}" class="public-chart-axis"/>
+      <text x="13" y="${top + plotHeight / 2}" class="public-chart-axis-title" text-anchor="middle" transform="rotate(-90 13 ${top + plotHeight / 2})">Jumlah Data</text>
+      ${bars}
     </svg></div>
     <div id="public-stats-details" class="public-stats-details" aria-live="polite"><p class="text-sm text-slate-500">Pilih salah satu batang untuk membuka Riwayat Tamu dan Registrasi Akun pada tanggal tersebut.</p></div>
   </section>`;
@@ -315,9 +324,15 @@ function renderPublicStatsItems(rows, kind) {
 function showPublicStatsDetails(dateKey) {
   const panel = document.getElementById('public-stats-details');
   if (!panel) return;
-  panel.dataset.date = dateKey;
   const attendance = publicStatsSnapshot.attendance.filter(item => publicStatsDateKey(item) === dateKey);
   const accounts = publicStatsSnapshot.accounts.filter(item => publicStatsDateKey(item) === dateKey);
+  if (!attendance.length && !accounts.length) return;
+
+  selectedPublicStatsDate = dateKey;
+  panel.dataset.date = dateKey;
+  panel.closest('.public-stats-panel')
+    ?.querySelectorAll('.public-chart-date-group')
+    .forEach(group => group.setAttribute('aria-pressed', String(group.dataset.date === dateKey)));
   const dateLabel = publicStatsDateLabel(dateKey, true);
   panel.innerHTML = `<div class="public-stats-detail-heading"><div><h3 class="font-black text-slate-900">Detail ${escapeHtml(dateLabel)}</h3><p class="text-xs text-slate-500 mt-1">${attendance.length} tamu · ${accounts.length} registrasi akun</p></div><button type="button" class="public-stats-close" aria-label="Tutup detail" onclick="resetPublicStatsDetails()"><i class="fas fa-xmark"></i></button></div>
     <div class="public-stats-detail-grid"><section><h4><i class="fas fa-book text-emerald-600"></i> Riwayat Tamu</h4>${renderPublicStatsItems(attendance, 'attendance')}</section><section><h4><i class="fas fa-user-plus text-blue-600"></i> Registrasi Akun</h4>${renderPublicStatsItems(accounts, 'accounts')}</section></div>`;
@@ -326,16 +341,22 @@ function showPublicStatsDetails(dateKey) {
 function resetPublicStatsDetails() {
   const panel = document.getElementById('public-stats-details');
   if (panel) {
+    selectedPublicStatsDate = '';
     delete panel.dataset.date;
+    panel.closest('.public-stats-panel')
+      ?.querySelectorAll('.public-chart-date-group')
+      .forEach(group => group.setAttribute('aria-pressed', 'false'));
     panel.innerHTML = '<p class="text-sm text-slate-500">Pilih salah satu batang untuk membuka Riwayat Tamu dan Registrasi Akun pada tanggal tersebut.</p>';
   }
 }
 
 async function refreshPublicHomeStats(forceRefresh = false) {
+  const requestSequence = ++publicStatsRequestSequence;
   const [attResult, usersResult] = await Promise.allSettled([
     getCachedData('Visitor_Attendance', forceRefresh),
     getCachedData('Users', forceRefresh)
   ]);
+  if (requestSequence !== publicStatsRequestSequence) return;
   if (attResult.status === 'rejected' && usersResult.status === 'rejected') {
     throw new Error('Data buku tamu dan akun Visitor tidak dapat dimuat.');
   }
@@ -352,7 +373,6 @@ async function refreshPublicHomeStats(forceRefresh = false) {
 
   const statsContainer = document.getElementById('public-stats-container');
   if (!statsContainer) return;
-  const selectedDate = statsContainer.querySelector('#public-stats-details')?.dataset.date;
   const failedSources = [
     attResult.status === 'rejected' ? 'Buku Tamu' : '',
     usersResult.status === 'rejected' ? 'Akun Visitor' : ''
@@ -361,9 +381,13 @@ async function refreshPublicHomeStats(forceRefresh = false) {
     ? `<p class="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-800">Sebagian statistik tidak dapat dimuat: ${escapeHtml(failedSources.join(', '))}.</p>`
     : '';
   statsContainer.innerHTML = warning + buildPublicStatsDashboard(attendance, accounts);
-  const selectedDateStillExists = selectedDate &&
-    [...attendance, ...accounts].some(item => publicStatsDateKey(item) === selectedDate);
-  if (selectedDateStillExists) showPublicStatsDetails(selectedDate);
+  const selectedDateStillExists = selectedPublicStatsDate &&
+    [...attendance, ...accounts].some(item => publicStatsDateKey(item) === selectedPublicStatsDate);
+  if (selectedDateStillExists) {
+    showPublicStatsDetails(selectedPublicStatsDate);
+  } else {
+    selectedPublicStatsDate = '';
+  }
 }
 
 function schedulePublicHomeStatsSync() {
