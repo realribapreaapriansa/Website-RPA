@@ -163,10 +163,10 @@ async function renderAdminDashboardStats(silentRefresh = false) {
 
   try {
       const metricResults = await Promise.allSettled([
-          getCachedData('Visitor_Attendance', true),
-          getCachedData('Users', true),
-          getCachedData('System_Logs', true),
-          getCachedData('Visitor_Consents', true)
+          getCachedData('Visitor_Attendance', silentRefresh),
+          getCachedData('Users', silentRefresh),
+          getCachedData('System_Logs', silentRefresh),
+          getCachedData('Visitor_Consents', silentRefresh)
       ]);
 
       const [att, users, logs, consentRecords] = metricResults;
@@ -179,7 +179,7 @@ async function renderAdminDashboardStats(silentRefresh = false) {
       const consentRows = metricData(consentRecords);
       const totalVisitor = attendanceRows ? attendanceRows.length : '—';
       const totalUsers = userRows
-          ? userRows.filter(user => String(user?.Role || '').toLowerCase() !== 'superadmin').length
+          ? userRows.filter(isVisitorAccountRecord).length
           : '—';
       const totalLogs = logRows ? logRows.length : '—';
       const totalConsents = consentRows ? consentRows.length : '—';

@@ -170,6 +170,15 @@ async function refreshWebsiteAfterAdminChange(sheetName) {
   if (sheetName === 'Bantuan' && !document.getElementById('help-modal')?.classList.contains('hidden')) {
     await openHelpCenter();
   }
+
+  if (['Visitor_Attendance', 'Users'].includes(sheetName)) {
+    if (currentPublicSection === 'home' && document.getElementById('view-public')?.classList.contains('hidden') === false) {
+      await refreshPublicHomeStats(true);
+    }
+    if (activeModule === 'admin-dash') {
+      await renderAdminDashboardStats();
+    }
+  }
 }
 
 async function submitData() {

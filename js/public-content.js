@@ -169,24 +169,26 @@ async function renderPublicContent(
 
   // 3. Tarik Data Menu Lainnya di Latar Belakang (Tanpa Mengganggu Layar Utama)
   const backgroundNames = [...names, 'Banners', 'Popups'].filter(name => name !== priority && name !== 'Contact');
-  await Promise.allSettled(backgroundNames.map(name => getCachedData(name, force)));
-  updatePublicBookmarkButtons();
-  renderPublicBanners();
-  renderPublicPopup();
+  Promise.allSettled(backgroundNames.map(name => getCachedData(name)))
+    .then(() => {
+      updatePublicBookmarkButtons();
+      renderPublicBanners();
+      renderPublicPopup();
 
-  names.forEach(name => {
-    // Jangan render ulang jika sudah selesai dirender di blok prioritas atas
-    if (name === priority || name === 'Contact') return;
+      names.forEach(name => {
+        if (name === priority || name === 'Contact') return;
 
-    const data = memoryCache[name]?.data || [];
+        const data = memoryCache[name]?.data || [];
 
-    if (name === 'Home') renderPublicHome(data);
-    else if (name === 'Portfolio') renderPublicPortfolio(data);
-    else if (name === 'Career_Timeline') renderPublicCareer(data);
-    else if (name === 'Gallery') renderPublicGallery(data);
-    else if (name === 'Blog') renderPublicBlog(data);
-    else if (name === 'Documents') renderPublicDocuments(data);
-  });
+        if (name === 'Home') renderPublicHome(data);
+        else if (name === 'Portfolio') renderPublicPortfolio(data);
+        else if (name === 'Career_Timeline') renderPublicCareer(data);
+        else if (name === 'Gallery') renderPublicGallery(data);
+        else if (name === 'Blog') renderPublicBlog(data);
+        else if (name === 'Documents') renderPublicDocuments(data);
+      });
+    })
+    .catch(error => console.error('Gagal menyinkronkan konten publik di latar belakang:', error));
 }
 
 /* ================================================================
@@ -254,7 +256,7 @@ function buildPublicStatsDashboard(attendance, accounts) {
   const top = 22;
   const plotHeight = 210;
   const bottom = top + plotHeight;
-  const groupWidth = 82;
+  const groupWidth = 60;
   const width = left + dates.length * groupWidth + 24;
   const height = 316;
   const ticks = Array.from({ length: 6 }, (_, index) => index * tickStep);
@@ -268,7 +270,7 @@ function buildPublicStatsDashboard(attendance, accounts) {
     const values = grouped.get(dateKey);
     const center = left + index * groupWidth + groupWidth / 2;
     const barWidth = 22;
-    const gap = 5;
+    const gap = 2;
     const attendanceHeight = (values.attendance.length / scaleMaximum) * plotHeight;
     const accountHeight = (values.accounts.length / scaleMaximum) * plotHeight;
     const attendanceY = bottom - attendanceHeight;
@@ -329,10 +331,10 @@ function resetPublicStatsDetails() {
   }
 }
 
-async function refreshPublicHomeStats() {
+async function refreshPublicHomeStats(forceRefresh = false) {
   const [attResult, usersResult] = await Promise.allSettled([
-    getCachedData('Visitor_Attendance', true),
-    getCachedData('Users', true)
+    getCachedData('Visitor_Attendance', forceRefresh),
+    getCachedData('Users', forceRefresh)
   ]);
   if (attResult.status === 'rejected' && usersResult.status === 'rejected') {
     throw new Error('Data buku tamu dan akun Visitor tidak dapat dimuat.');
@@ -343,7 +345,7 @@ async function refreshPublicHomeStats() {
     : [];
   const accounts = usersResult.status === 'fulfilled'
     ? [...(Array.isArray(usersResult.value.data) ? usersResult.value.data : [])]
-      .filter(user => user && String(user.Role || '').toLowerCase() !== 'superadmin')
+      .filter(isVisitorAccountRecord)
       .reverse()
     : [];
   publicStatsSnapshot = { attendance, accounts };
@@ -377,7 +379,7 @@ function schedulePublicHomeStatsSync() {
       return;
     }
     if (document.visibilityState !== 'visible') return;
-    refreshPublicHomeStats().catch(error => console.error('Gagal menyinkronkan statistik publik:', error));
+    refreshPublicHomeStats(true).catch(error => console.error('Gagal menyinkronkan statistik publik:', error));
   }, 60000);
 }
 
@@ -411,7 +413,11 @@ async function renderPublicHome(r) {
   </nav>`;
   
   e.className = 'flex flex-col gap-6 animate-fade-in w-full';
-  e.innerHTML = visitorWelcome + htmlHero + quickAccess + `<div id="public-stats-container" class="mt-6 w-full"><div class="text-center text-slate-500 text-sm py-12 bg-white rounded-3xl border shadow-sm"><i class="fas fa-spinner fa-spin text-3xl mb-3 text-blue-500"></i><br>Menarik Data Komunitas...</div></div>`;
+  const hasCachedStats = publicStatsSnapshot.attendance.length || publicStatsSnapshot.accounts.length;
+  const initialStats = hasCachedStats
+    ? buildPublicStatsDashboard(publicStatsSnapshot.attendance, publicStatsSnapshot.accounts)
+    : '<div class="text-center text-slate-500 text-sm py-12 bg-white rounded-3xl border shadow-sm"><i class="fas fa-spinner fa-spin text-3xl mb-3 text-blue-500"></i><br>Menarik Data Komunitas...</div>';
+  e.innerHTML = visitorWelcome + htmlHero + quickAccess + `<div id="public-stats-container" class="mt-6 w-full">${initialStats}</div>`;
 
   if (currentPublicSection !== 'home') return;
 
@@ -420,7 +426,11 @@ async function renderPublicHome(r) {
   } catch (err) {
     console.error('Gagal memuat statistik pengunjung:', err);
     const statsContainer = document.getElementById('public-stats-container');
-    if (statsContainer) statsContainer.innerHTML = '<div class="p-4 text-center text-rose-500 text-sm bg-rose-50 rounded-2xl">Gagal memuat data statistik.</div>';
+    if (statsContainer && (publicStatsSnapshot.attendance.length || publicStatsSnapshot.accounts.length)) {
+      statsContainer.insertAdjacentHTML('afterbegin', '<p class="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-800">Sinkronisasi gagal. Menampilkan statistik terakhir yang tersedia.</p>');
+    } else if (statsContainer) {
+      statsContainer.innerHTML = '<div class="p-4 text-center text-rose-500 text-sm bg-rose-50 rounded-2xl">Gagal memuat data statistik.</div>';
+    }
   }
   schedulePublicHomeStatsSync();
 }

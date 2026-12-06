@@ -201,6 +201,10 @@ function isRecordPublished(record) {
   return !status || ['publish', 'published', 'active'].includes(status);
 }
 
+function isVisitorAccountRecord(record) {
+  return String(record?.Role || '').trim().toLowerCase() !== 'superadmin';
+}
+
 async function fetchJsonWithTimeout(url, timeoutMs = 3000) {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;

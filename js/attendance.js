@@ -1121,6 +1121,9 @@ async function submitAttendance() {
       return;
     }
 
+    invalidateCache('Visitor_Attendance');
+    invalidateCache('System_Logs');
+
     if (otpTimerInterval) {
       clearInterval(
         otpTimerInterval

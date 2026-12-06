@@ -1025,6 +1025,9 @@ async function handleRegister() {
       'success'
     ) {
 
+      invalidateCache('Users');
+      invalidateCache('System_Logs');
+
       showToast(
         "Registrasi Berhasil! Silakan Login.",
         "success"

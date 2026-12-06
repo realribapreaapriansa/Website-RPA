@@ -74,7 +74,7 @@ async function switchVisitorTab(tab, isSilent = false) {
       ]);
 
       const dataTamu = [...(att.data || [])].reverse();
-      const dataUsers = [...(usersRes.data || [])].reverse();
+      const dataUsers = [...(usersRes.data || [])].filter(isVisitorAccountRecord).reverse();
 
       // Gunakan Helper baru untuk mencetak Accordion Tanggal
       const htmlTamu = buildAccordionList(dataTamu, 'tamu');

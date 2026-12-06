@@ -12,7 +12,7 @@ Untuk memeriksa koneksi, buka URL Web App dengan `?action=ping`. Respons yang di
 
 ## Statistik dan gambar
 
-Statistik Home dan dashboard admin mengambil ulang data dari API saat dibuka dan setiap 60 detik selama halaman aktif. URL gambar Google Drive dikonversi ke URL pratinjau; file tetap harus dapat diakses melalui tautan publik. Sinkronisasi ini hanya menyegarkan tampilan frontend, sehingga deployment Apps Script tetap harus terhubung ke Spreadsheet dan tab yang benar. Source Apps Script tidak tersedia di repository ini.
+Statistik Home dan dashboard admin memakai cache data yang masih segar, lalu menyinkronkan ulang setiap 60 detik selama halaman aktif. Cache buku tamu dan akun dibatalkan setelah data baru disimpan agar statistik dan riwayat segera mengikuti Spreadsheet. URL gambar Google Drive dikonversi ke URL pratinjau; file tetap harus dapat diakses melalui tautan publik. Sinkronisasi ini hanya menyegarkan tampilan frontend, sehingga deployment Apps Script tetap harus terhubung ke Spreadsheet dan tab yang benar. Source Apps Script tidak tersedia di repository ini.
 
 ## Chat pribadi
 

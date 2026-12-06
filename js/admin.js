@@ -172,7 +172,7 @@ async function renderAdminVisitorPreview() {
 
   try {
     const result = await getCachedData('Users');
-    adminVisitorPreviewRecords = (result.data || []).filter(user => String(user.Role || '').toLowerCase() !== 'superadmin');
+    adminVisitorPreviewRecords = (result.data || []).filter(isVisitorAccountRecord);
     if (!adminVisitorPreviewRecords.length) {
       welcomePanel.innerHTML = '<div class="mx-auto max-w-3xl rounded-3xl border border-slate-200 bg-white p-8 text-center"><i class="fas fa-user-plus mb-3 text-3xl text-slate-300"></i><h2 class="text-xl font-black text-slate-800">Pratinjau Akun</h2><p class="mt-2 text-sm text-slate-500">Belum ada akun Visitor yang dapat dipratinjau.</p></div>';
       return;
