@@ -421,9 +421,7 @@ async function renderPublicHome(r) {
 
   if (currentPublicSection !== 'home') return;
 
-  try {
-    await refreshPublicHomeStats();
-  } catch (err) {
+  refreshPublicHomeStats().catch(err => {
     console.error('Gagal memuat statistik pengunjung:', err);
     const statsContainer = document.getElementById('public-stats-container');
     if (statsContainer && (publicStatsSnapshot.attendance.length || publicStatsSnapshot.accounts.length)) {
@@ -431,7 +429,7 @@ async function renderPublicHome(r) {
     } else if (statsContainer) {
       statsContainer.innerHTML = '<div class="p-4 text-center text-rose-500 text-sm bg-rose-50 rounded-2xl">Gagal memuat data statistik.</div>';
     }
-  }
+  });
   schedulePublicHomeStatsSync();
 }
 
