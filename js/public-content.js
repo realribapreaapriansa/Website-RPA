@@ -262,11 +262,14 @@ function buildPublicStatsDashboard(attendance, accounts) {
   const scaleMaximum = tickStep * 5;
   const left = 48;
   const top = 18;
-  const plotHeight = 185;
+  const plotHeight = 160;
   const bottom = top + plotHeight;
   const groupWidth = 44;
   const width = left + dates.length * groupWidth + 12;
   const height = 224;
+  const dateLabelWidth = 14;
+  const dateLabelHeight = 38;
+  const dateLabelY = bottom + 3;
   const ticks = Array.from({ length: 6 }, (_, index) => index * tickStep);
 
   const grid = ticks.map(value => {
@@ -277,20 +280,25 @@ function buildPublicStatsDashboard(attendance, accounts) {
   const bars = dates.map((dateKey, index) => {
     const values = grouped.get(dateKey);
     const center = left + index * groupWidth + groupWidth / 2;
-    const barWidth = 15;
-    const gap = 2;
+    const barWidth = 14;
+    const gap = 4;
+    const pairWidth = barWidth * 2 + gap;
+    const attendanceX = center - pairWidth / 2;
+    const accountsX = attendanceX + barWidth + gap;
     const attendanceHeight = (values.attendance.length / scaleMaximum) * plotHeight;
     const accountHeight = (values.accounts.length / scaleMaximum) * plotHeight;
     const attendanceY = bottom - attendanceHeight;
     const accountY = bottom - accountHeight;
     const dateAttr = escapeHtml(dateKey);
     const label = publicStatsDateLabel(dateKey);
+    const dateLabelCenterY = dateLabelY + dateLabelHeight / 2;
     const keydown = "if(event.key==='Enter'||event.key===' '){event.preventDefault();showPublicStatsDetails(this.dataset.date)}";
     return `<g class="public-chart-date-group" data-date="${dateAttr}" tabindex="0" role="button" aria-pressed="false" aria-label="Statistik ${escapeHtml(label)}. Buku Tamu: ${values.attendance.length}; Akun Terdaftar: ${values.accounts.length}" onclick="showPublicStatsDetails(this.dataset.date)" onkeydown="${keydown}">
       <rect class="public-chart-date-hit-area" x="${center - groupWidth / 2}" y="${top}" width="${groupWidth}" height="${plotHeight}" aria-hidden="true"/>
-      <rect class="public-chart-bar public-chart-bar-attendance" x="${center - barWidth - gap / 2}" y="${attendanceY}" width="${barWidth}" height="${Math.max(0, attendanceHeight)}" rx="4"><title>Buku Tamu · ${escapeHtml(label)} · ${values.attendance.length}</title></rect>
-      <rect class="public-chart-bar public-chart-bar-accounts" x="${center + gap / 2}" y="${accountY}" width="${barWidth}" height="${Math.max(0, accountHeight)}" rx="4"><title>Akun Terdaftar · ${escapeHtml(label)} · ${values.accounts.length}</title></rect>
-      <text x="${center}" y="${bottom - 6}" class="public-chart-x-label" text-anchor="middle" aria-hidden="true">${escapeHtml(publicStatsCompactDateLabel(dateKey))}</text>
+      <rect class="public-chart-bar public-chart-bar-attendance" x="${attendanceX}" y="${attendanceY}" width="${barWidth}" height="${Math.max(0, attendanceHeight)}" rx="4"><title>Buku Tamu · ${escapeHtml(label)} · ${values.attendance.length}</title></rect>
+      <rect class="public-chart-bar public-chart-bar-accounts" x="${accountsX}" y="${accountY}" width="${barWidth}" height="${Math.max(0, accountHeight)}" rx="4"><title>Akun Terdaftar · ${escapeHtml(label)} · ${values.accounts.length}</title></rect>
+      <rect class="public-chart-date-label-box" x="${center - dateLabelWidth / 2}" y="${dateLabelY}" width="${dateLabelWidth}" height="${dateLabelHeight}" rx="4" aria-hidden="true"/>
+      <text x="${center}" y="${dateLabelCenterY}" transform="rotate(-90 ${center} ${dateLabelCenterY})" class="public-chart-x-label" text-anchor="middle" aria-hidden="true">${escapeHtml(publicStatsCompactDateLabel(dateKey))}</text>
     </g>`;
   }).join('');
 

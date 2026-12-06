@@ -431,18 +431,21 @@
 .public-chart-legend-dot.public-chart-bar-attendance { background: #10b981; }
 .public-chart-legend-dot.public-chart-bar-accounts { background: #3b82f6; }
 .public-chart-scroll { max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: 4px 0 0; overscroll-behavior-x: contain; }
-.public-stats-chart { display: block; max-width: none; }
+.public-stats-chart { display: block; max-width: none; margin-inline: auto; }
 .public-chart-gridline { stroke: #e2e8f0; stroke-width: 1; stroke-dasharray: 3 4; }
 .public-chart-axis { stroke: #94a3b8; stroke-width: 1.5; }
 .public-chart-y-label { fill: #64748b; font-size: 11px; font-weight: 700; }
-.public-chart-x-label { fill: #334155; font-size: 8px; font-weight: 900; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.public-chart-x-label { fill: #475569; font-size: 8px; font-weight: 900; pointer-events: none; }
 .public-chart-axis-title { fill: #64748b; font-size: 10px; font-weight: 800; }
 .public-chart-date-group { cursor: pointer; }
 .public-chart-date-hit-area { fill: transparent; stroke: transparent; }
+.public-chart-date-label-box { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1; }
 .public-chart-date-group:hover .public-chart-date-hit-area { fill: rgba(15, 23, 42, .035); }
 .public-chart-date-group[aria-pressed="true"] .public-chart-date-hit-area { stroke: #93c5fd; stroke-width: 1.5; }
+.public-chart-date-group[aria-pressed="true"] .public-chart-date-label-box { fill: #eff6ff; stroke: #60a5fa; }
 .public-chart-date-group:focus { outline: none; }
 .public-chart-date-group:focus .public-chart-date-hit-area { stroke: #2563eb; stroke-width: 1.5; }
+.public-chart-date-group:focus .public-chart-date-label-box { stroke: #2563eb; }
 .public-chart-bar { pointer-events: none; transition: opacity .15s ease; }
 .public-chart-bar-attendance { fill: #10b981; }
 .public-chart-bar-accounts { fill: #3b82f6; }
