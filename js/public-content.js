@@ -230,13 +230,13 @@ function publicStatsDateLabel(dateKey, long = false) {
   const date = new Date(Date.UTC(year, month - 1, day));
   return long
     ? new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date)
-    : `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
+    : `${String(day).padStart(2, '0')}-${String(month).padStart(2, '0')}-${year}`;
 }
 
 function publicStatsCompactDateLabel(dateKey) {
   if (dateKey === 'undated') return 'Tanpa';
   const [year, month, day] = dateKey.split('-');
-  return `${Number(day)}/${Number(month)}/${year.slice(-2)}`;
+  return `${String(day).padStart(2, '0')}-${String(month).padStart(2, '0')}-${year.slice(-2)}`;
 }
 
 function buildPublicStatsDashboard(attendance, accounts) {
@@ -264,12 +264,14 @@ function buildPublicStatsDashboard(attendance, accounts) {
   const top = 18;
   const plotHeight = 160;
   const bottom = top + plotHeight;
-  const groupWidth = 44;
+  // Setiap tanggal memakai lebar grup yang sama agar jarak antarkelompok simetris.
+  // Lebar ini dibuat rapat dengan dua batang dan label tanggal di bawahnya.
+  const groupWidth = 36;
   const width = left + dates.length * groupWidth + 12;
   const height = 224;
   const dateLabelWidth = 14;
   const dateLabelHeight = 38;
-  const dateLabelY = bottom + 3;
+  const dateLabelY = bottom + 1;
   const ticks = Array.from({ length: 6 }, (_, index) => index * tickStep);
 
   const grid = ticks.map(value => {
@@ -280,7 +282,7 @@ function buildPublicStatsDashboard(attendance, accounts) {
   const bars = dates.map((dateKey, index) => {
     const values = grouped.get(dateKey);
     const center = left + index * groupWidth + groupWidth / 2;
-    const barWidth = 14;
+    const barWidth = 13;
     const gap = 4;
     const pairWidth = barWidth * 2 + gap;
     const attendanceX = center - pairWidth / 2;
