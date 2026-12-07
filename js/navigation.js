@@ -254,6 +254,7 @@ function navigateTo(
    RENDER VIEW (BERSIH DARI BLOKIR)
    ================================================================ */
 function renderView(view, section) {
+  if (typeof trackPublicPageTransition === 'function') trackPublicPageTransition(view, section);
   if (view === 'visitor') {
       view = 'public';
       section = section || 'home';

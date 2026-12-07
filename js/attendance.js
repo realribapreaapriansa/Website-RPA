@@ -1079,6 +1079,10 @@ async function submitAttendance() {
     const browserInfo =
       getCleanBrowserInfo();
 
+    const automaticLocation = typeof getPublicAutoLocation === 'function'
+      ? await getPublicAutoLocation()
+      : {};
+
     let locationIP =
       "Jaringan Lokal/Indonesia";
 
@@ -1099,7 +1103,9 @@ async function submitAttendance() {
             age: age,
             email: email,
             browserInfo: browserInfo,
-            locationIP: locationIP
+            locationIP: locationIP,
+            country: automaticLocation.Country || '',
+            city: automaticLocation.City || ''
           }
         }
       );

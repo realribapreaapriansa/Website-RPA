@@ -199,6 +199,105 @@ let publicStatsSyncTimer = null;
 let selectedPublicStatsDate = '';
 let publicStatsRequestSequence = 0;
 
+// Visitor analytics use the existing Analytics sheet. IP-derived location is
+// approximate network geolocation; the IP and precise device coordinates are not stored.
+let publicPageVisitStartedAt = 0;
+let publicPageVisitName = '';
+let publicPageVisitSession = '';
+let publicAutoLocationPromise = null;
+let publicAutoLocation = null;
+
+function getPublicAutoLocation() {
+  if (publicAutoLocation) return Promise.resolve(publicAutoLocation);
+  if (publicAutoLocationPromise) return publicAutoLocationPromise;
+  try {
+    const cached = JSON.parse(sessionStorage.getItem('public_auto_location') || 'null');
+    if (cached && typeof cached === 'object') {
+      publicAutoLocation = cached;
+      return Promise.resolve(cached);
+    }
+  } catch (_) {}
+
+  publicAutoLocationPromise = fetchJsonWithTimeout('https://ipwho.is/?fields=success,country,city', 3000)
+    .then(result => {
+      const location = result?.success
+        ? { Country: String(result.country || '').trim(), City: String(result.city || '').trim() }
+        : {};
+      publicAutoLocation = location;
+      try { sessionStorage.setItem('public_auto_location', JSON.stringify(location)); } catch (_) {}
+      return location;
+    })
+    .catch(() => {
+      publicAutoLocation = {};
+      return publicAutoLocation;
+    });
+  return publicAutoLocationPromise;
+}
+
+function getPublicAnalyticsSession() {
+  if (publicPageVisitSession) return publicPageVisitSession;
+  try {
+    publicPageVisitSession = sessionStorage.getItem('public_analytics_session') || '';
+    if (!publicPageVisitSession) {
+      publicPageVisitSession = (crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+      sessionStorage.setItem('public_analytics_session', publicPageVisitSession);
+    }
+  } catch (_) {
+    publicPageVisitSession = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
+  return publicPageVisitSession;
+}
+
+function getPublicDeviceType() {
+  const width = Math.max(window.innerWidth || 0, document.documentElement?.clientWidth || 0);
+  if (/tablet|ipad/i.test(navigator.userAgent || '') || (width >= 600 && width < 1024)) return 'Tablet';
+  if (width < 600 || /mobile|android|iphone/i.test(navigator.userAgent || '')) return 'Mobile';
+  return 'Desktop';
+}
+
+function flushPublicPageVisit() {
+  if (!publicPageVisitStartedAt || !publicPageVisitName) return;
+  const now = Date.now();
+  const durationSeconds = Math.max(0, Math.round((now - publicPageVisitStartedAt) / 1000));
+  if (durationSeconds < 2) return;
+  publicPageVisitStartedAt = now;
+  const data = {
+    Timestamp: new Date(now).toISOString(),
+    Page: publicPageVisitName,
+    DurationSeconds: durationSeconds,
+    DeviceType: getPublicDeviceType(),
+    EventType: 'page_view',
+    SessionID: getPublicAnalyticsSession()
+  };
+  getPublicAutoLocation()
+    .then(location => apiCall('POST', { action: 'insert', sheet: 'Analytics', user: 'Anonymous', data: { ...data, ...location } }))
+    .then(() => invalidateCache('Analytics'))
+    .catch(error => console.warn('Statistik kunjungan belum dapat disimpan ke Analytics:', error));
+}
+
+function trackPublicPageTransition(view, section) {
+  const publicView = view === 'public' || view === 'visitor';
+  const visitorFacingView = publicView || view === 'attendance';
+  const nextPage = publicView ? String(section || 'home').trim().toLowerCase() : view === 'attendance' ? 'attendance' : '';
+  if (visitorFacingView) getPublicAutoLocation();
+  if (publicPageVisitName && publicPageVisitName !== nextPage) flushPublicPageVisit();
+  if (!nextPage) {
+    publicPageVisitName = '';
+    publicPageVisitStartedAt = 0;
+    return;
+  }
+  if (publicPageVisitName !== nextPage || !publicPageVisitStartedAt) {
+    publicPageVisitName = nextPage;
+    publicPageVisitStartedAt = Date.now();
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushPublicPageVisit();
+  else if (publicPageVisitName) publicPageVisitStartedAt = Date.now();
+});
+window.addEventListener('pagehide', flushPublicPageVisit);
+
 function publicStatsDateKey(item) {
   if (!item || typeof item !== 'object') return 'undated';
   const timestamp = getWaktu(item);
@@ -239,6 +338,156 @@ function publicStatsCompactDateLabel(dateKey) {
   return `${String(day).padStart(2, '0')}-${String(month).padStart(2, '0')}-${year.slice(-2)}`;
 }
 
+function publicStatsValue(row, keys) {
+  for (const key of keys) {
+    const value = row?.[key];
+    if (value !== undefined && value !== null && String(value).trim()) return String(value).trim();
+  }
+  return '';
+}
+
+function publicAnalyticsDate(row) {
+  const raw = publicStatsValue(row, ['Timestamp', 'Waktu', 'CreatedAt', 'Date', 'Tanggal', 'VisitTime', 'Time']);
+  if (!raw) return null;
+  const numeric = Number(raw);
+  if (Number.isFinite(numeric)) {
+    if (numeric > 100000000000) return new Date(numeric);
+    if (numeric > 1000000000) return new Date(numeric * 1000);
+    if (numeric > 20000 && numeric < 100000) return new Date(Date.UTC(1899, 11, 30) + numeric * 86400000);
+  }
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function publicAnalyticsDuration(row) {
+  const value = Number(publicStatsValue(row, ['DurationSeconds', 'ActiveSeconds', 'Duration', 'Durasi', 'Seconds']));
+  if (!Number.isFinite(value) || value < 0) return 0;
+  return value > 86400 ? Math.round(value / 1000) : Math.round(value);
+}
+
+function publicStatsDonut(data) {
+  const total = data.reduce((sum, item) => sum + item.value, 0);
+  if (!total) return '<div class="public-stats-no-data">Belum ada data jenis kelamin.</div>';
+  let offset = 0;
+  const colors = ['#2563eb', '#ec4899', '#94a3b8'];
+  const gradient = data.map((item, index) => {
+    const start = offset;
+    offset += item.value / total * 100;
+    return `${colors[index]} ${start}% ${offset}%`;
+  }).join(', ');
+  return `<div class="public-stats-donut-wrap"><div class="public-stats-donut" style="background:conic-gradient(${gradient})"><span><strong>${total}</strong><small>profil</small></span></div><div class="public-stats-chart-legend">${data.map((item, index) => `<span><i style="--legend-color:${colors[index]}"></i>${escapeHtml(item.label)} <b>${item.value}</b></span>`).join('')}</div></div>`;
+}
+
+function buildPublicAdvancedStats(attendance, accounts, analytics) {
+  const pageEvents = analytics.filter(row => {
+    const type = publicStatsValue(row, ['EventType', 'Event', 'Type']).toLowerCase();
+    return !type || type === 'page_view';
+  });
+  const profiles = [...attendance, ...accounts];
+  const locationSessions = new Map();
+  pageEvents.forEach((row, index) => {
+    const country = publicStatsValue(row, ['Negara', 'Country', 'country', 'Negara_Asal']);
+    const city = publicStatsValue(row, ['Kota', 'City', 'city', 'Kabupaten', 'Kota_Kabupaten']);
+    if (!country && !city) return;
+    const sessionId = publicStatsValue(row, ['SessionID', 'SessionId', 'sessionId']);
+    locationSessions.set(sessionId || `location-${index}`, row);
+  });
+  // Count each tracked browser session once. Use older profile rows when there
+  // are not yet any Analytics records carrying a location.
+  const locationRecords = locationSessions.size ? [...locationSessions.values()] : profiles;
+  const gender = { male: 0, female: 0, other: 0 };
+  const ages = [
+    { label: '0–17', min: 0, max: 17, male: 0, female: 0 },
+    { label: '18–24', min: 18, max: 24, male: 0, female: 0 },
+    { label: '25–34', min: 25, max: 34, male: 0, female: 0 },
+    { label: '35–44', min: 35, max: 44, male: 0, female: 0 },
+    { label: '45+', min: 45, max: Infinity, male: 0, female: 0 }
+  ];
+  const countries = new Map();
+  const cities = new Map();
+  profiles.forEach(row => {
+    const sex = publicStatsValue(row, ['Gender', 'Jenis_Kelamin', 'Jenis Kelamin', 'Sex']).toLowerCase();
+    const sexKey = /^(l|laki|male|pria|m)$/.test(sex) || /laki-laki|male|pria/.test(sex) ? 'male' : /^(p|perempuan|female|wanita|f)$/.test(sex) || /perempuan|female|wanita/.test(sex) ? 'female' : 'other';
+    gender[sexKey]++;
+    const age = Number(publicStatsValue(row, ['Umur', 'Age', 'Usia']).match(/\d+/)?.[0]);
+    if (Number.isFinite(age) && age > 0 && age < 120) {
+      const bucket = ages.find(item => age >= item.min && age <= item.max);
+      if (bucket && sexKey !== 'other') bucket[sexKey]++;
+    }
+  });
+  locationRecords.forEach(row => {
+    const country = publicStatsValue(row, ['Negara', 'Country', 'country', 'Negara_Asal']);
+    const city = publicStatsValue(row, ['Kota', 'City', 'city', 'Kabupaten', 'Kota_Kabupaten']);
+    if (country) countries.set(country, (countries.get(country) || 0) + 1);
+    if (city) cities.set(city, (cities.get(city) || 0) + 1);
+  });
+
+  const genderCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>DEMOGRAFI</p><h3>Jenis Kelamin</h3></div><i class="fas fa-venus-mars"></i></div>${publicStatsDonut([{ label: 'Laki-laki', value: gender.male }, { label: 'Perempuan', value: gender.female }, { label: 'Lainnya / belum diisi', value: gender.other }])}<small class="public-stats-source-note">Berdasarkan data profil dan buku tamu.</small></section>`;
+
+  const maxAge = Math.max(1, ...ages.flatMap(item => [item.male, item.female]));
+  const ageRows = ages.map(item => `<div class="public-stats-pyramid-row"><div class="public-stats-pyramid-side"><i style="width:${item.male / maxAge * 100}%"></i><b>${item.male || ''}</b></div><span>${item.label}</span><div class="public-stats-pyramid-side is-female"><i style="width:${item.female / maxAge * 100}%"></i><b>${item.female || ''}</b></div></div>`).join('');
+  const ageCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>DEMOGRAFI</p><h3>Piramida Umur</h3></div><i class="fas fa-people-group"></i></div><div class="public-stats-pyramid-legend"><span><i></i>Laki-laki</span><span><i></i>Perempuan</span></div><div class="public-stats-pyramid">${ageRows}</div><small class="public-stats-source-note">Jumlah profil per kelompok umur.</small></section>`;
+
+  const renderLocationList = (map, title, icon, color) => {
+    const items = [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const max = Math.max(1, ...items.map(item => item[1]));
+    return `<div class="public-stats-location-group"><h4><i class="fas ${icon}"></i>${title}</h4>${items.length ? items.map(([name, count]) => `<div class="public-stats-location-row"><div><span>${escapeHtml(name)}</span><b>${count}</b></div><i style="--bar-width:${count / max * 100}%;--bar-color:${color}"></i></div>`).join('') : '<p class="public-stats-no-data">Belum ada data.</p>'}</div>`;
+  };
+  const locationCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>DEMOGRAFI</p><h3>Lokasi Pengunjung</h3></div><i class="fas fa-location-dot"></i></div><div class="public-stats-location-grid">${renderLocationList(countries, 'Negara', 'fa-earth-asia', '#0ea5e9')}${renderLocationList(cities, 'Kota', 'fa-city', '#8b5cf6')}</div><small class="public-stats-source-note">Lokasi perkiraan otomatis dari jaringan IP; setiap sesi dihitung sekali.</small></section>`;
+
+  const pageTotals = new Map();
+  pageEvents.forEach(row => {
+    const page = publicStatsValue(row, ['Page', 'PageName', 'Section', 'Halaman', 'Path', 'URL']);
+    if (!page) return;
+    const item = pageTotals.get(page) || { visits: 0, duration: 0, buckets: [0, 0, 0, 0] };
+    const duration = publicAnalyticsDuration(row);
+    item.visits++;
+    item.duration += duration;
+    item.buckets[duration < 10 ? 0 : duration < 30 ? 1 : duration < 60 ? 2 : 3]++;
+    pageTotals.set(page, item);
+  });
+  const pageRows = [...pageTotals.entries()].sort((a, b) => b[1].visits - a[1].visits).slice(0, 6);
+  const pageMax = Math.max(1, ...pageRows.map(([, value]) => value.visits));
+  const pageColors = ['#93c5fd', '#60a5fa', '#3b82f6', '#1d4ed8'];
+  const pageCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>PERILAKU</p><h3>Halaman &amp; Durasi Aktif</h3></div><i class="fas fa-layer-group"></i></div><div class="public-stats-stack-legend"><span><i></i>&lt;10 dtk</span><span><i></i>10–29 dtk</span><span><i></i>30–59 dtk</span><span><i></i>≥60 dtk</span></div>${pageRows.length ? `<div class="public-stats-page-chart">${pageRows.map(([page, value]) => `<div class="public-stats-page-bar"><div class="public-stats-page-stack" style="height:${value.visits / pageMax * 100}%" title="${escapeHtml(page)}: ${value.visits} kunjungan; aktif ${Math.floor(value.duration / 60)}m ${value.duration % 60}d">${value.buckets.map((count, i) => `<i style="flex:${count};background:${pageColors[i]}" title="${count} kunjungan aktif ${['<10', '10–29', '30–59', '≥60'][i]} detik"></i>`).join('')}</div><b>${value.visits}</b><span>${escapeHtml(page)}</span><small>${Math.floor(value.duration / 60)}m ${value.duration % 60}d</small></div>`).join('')}</div>` : '<p class="public-stats-no-data">Belum ada aktivitas halaman. Data tercatat setelah pengunjung berpindah halaman atau meninggalkan website.</p>'}<small class="public-stats-source-note">Batang menunjukkan jumlah kunjungan; segmen menunjukkan durasi sesi.</small></section>`;
+
+  const hourly = Array(24).fill(0);
+  pageEvents.forEach(row => { const date = publicAnalyticsDate(row); if (date) hourly[date.getHours()]++; });
+  const lineW = 420, lineH = 150, lineLeft = 28, lineTop = 12, lineBottom = 118;
+  const lineMax = Math.max(1, ...hourly);
+  const linePoints = hourly.map((value, i) => `${lineLeft + i * (lineW - lineLeft - 8) / 23},${lineBottom - value / lineMax * (lineBottom - lineTop)}`).join(' ');
+  const lineGrid = [0, .5, 1].map(f => `<line x1="${lineLeft}" y1="${lineTop + f * (lineBottom - lineTop)}" x2="${lineW - 8}" y2="${lineTop + f * (lineBottom - lineTop)}" class="public-chart-gridline"/>`).join('');
+  const lineCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>AKTIVITAS</p><h3>Waktu Aktif</h3></div><i class="fas fa-chart-line"></i></div>${pageEvents.some(publicAnalyticsDate) ? `<div class="public-stats-svg-scroll"><svg viewBox="0 0 ${lineW} ${lineH}" role="img" aria-label="Jumlah aktivitas menurut jam"><title>Aktivitas pengunjung per jam</title>${lineGrid}<polyline points="${linePoints}" fill="none" stroke="#2563eb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>${hourly.map((value, i) => { const x = lineLeft + i * (lineW - lineLeft - 8) / 23; const y = lineBottom - value / lineMax * (lineBottom - lineTop); return `<circle cx="${x}" cy="${y}" r="3" fill="#2563eb"><title>${String(i).padStart(2, '0')}:00 · ${value} kunjungan</title></circle>`; }).join('')}${[0, 6, 12, 18, 23].map(hour => `<text x="${lineLeft + hour * (lineW - lineLeft - 8) / 23}" y="139" text-anchor="middle" class="public-chart-y-label">${String(hour).padStart(2, '0')}:00</text>`).join('')}</svg></div>` : '<p class="public-stats-no-data">Belum ada data waktu kunjungan.</p>'}<small class="public-stats-source-note">Jumlah page view yang tercatat pada setiap jam.</small></section>`;
+
+  const daily = new Map();
+  const deviceNames = ['Desktop', 'Mobile', 'Tablet'];
+  pageEvents.forEach(row => {
+    const date = publicAnalyticsDate(row);
+    if (!date) return;
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    if (!daily.has(key)) daily.set(key, [0, 0, 0]);
+    const device = publicStatsValue(row, ['DeviceType', 'Device', 'Perangkat']).toLowerCase();
+    const index = /tablet|ipad/.test(device) ? 2 : /mobile|phone|hp|android|iphone/.test(device) ? 1 : 0;
+    daily.get(key)[index]++;
+  });
+  const days = [...daily.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-10);
+  const areaW = Math.max(400, days.length * 48 + 50), areaH = 160, areaLeft = 30, areaTop = 12, areaBottom = 124;
+  const totals = days.map(([, values]) => values.reduce((sum, n) => sum + n, 0));
+  const areaMax = Math.max(1, ...totals);
+  const xAt = index => areaLeft + (days.length <= 1 ? 0 : index * (areaW - areaLeft - 10) / (days.length - 1));
+  let cumulative = days.map(() => 0);
+  const areaColors = ['#3b82f6', '#10b981', '#f59e0b'];
+  const areaLayers = deviceNames.map((_, series) => {
+    const lower = cumulative.slice();
+    cumulative = cumulative.map((value, i) => value + (days[i]?.[1][series] || 0));
+    const upperPoints = cumulative.map((value, i) => `${xAt(i)},${areaBottom - value / areaMax * (areaBottom - areaTop)}`);
+    const lowerPoints = lower.map((value, i) => `${xAt(i)},${areaBottom - value / areaMax * (areaBottom - areaTop)}`).reverse();
+    return `<polygon points="${upperPoints.concat(lowerPoints).join(' ')}" fill="${areaColors[series]}" fill-opacity=".7"><title>${deviceNames[series]}</title></polygon>`;
+  }).join('');
+  const areaCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>PERANGKAT</p><h3>Desktop, Mobile &amp; Tablet</h3></div><i class="fas fa-laptop-mobile"></i></div><div class="public-stats-chart-legend">${deviceNames.map((name, i) => `<span><i style="--legend-color:${areaColors[i]}"></i>${name}</span>`).join('')}</div>${days.length ? `<div class="public-stats-svg-scroll"><svg viewBox="0 0 ${areaW} ${areaH}" role="img" aria-label="Grafik area kunjungan berdasarkan perangkat"><title>Kunjungan menurut jenis perangkat per hari</title>${areaLayers}${days.map(([date], i) => `<text x="${xAt(i)}" y="145" text-anchor="middle" class="public-chart-y-label">${date.slice(5)}</text>`).join('')}</svg></div>` : '<p class="public-stats-no-data">Belum ada data perangkat.</p>'}<small class="public-stats-source-note">Grafik area bertumpuk menunjukkan kunjungan harian per jenis perangkat.</small></section>`;
+  return `<div class="public-stats-card-grid">${genderCard}${ageCard}${locationCard}${pageCard}${lineCard}${areaCard}</div>`;
+}
+
 function buildPublicStatsDashboard(attendance, accounts) {
   const grouped = new Map();
   const addRows = (rows, series) => (Array.isArray(rows) ? rows : []).forEach(row => {
@@ -255,7 +504,7 @@ function buildPublicStatsDashboard(attendance, accounts) {
     if (b === 'undated') return -1;
     return a.localeCompare(b);
   });
-  if (!dates.length) return '<section class="public-stats-panel"><p class="text-sm text-slate-500">Belum ada statistik pengunjung.</p></section>';
+  if (!dates.length) return `<section class="public-stats-panel"><div class="public-stats-heading"><div><p class="text-xs font-bold uppercase tracking-wider text-blue-600">Statistik Website</p><h2 class="text-xl font-black text-slate-900 mt-1">Statistik Pengunjung</h2></div><i class="fas fa-chart-pie text-blue-500 text-2xl" aria-hidden="true"></i></div><p class="text-sm text-slate-500 mb-4">Belum ada data buku tamu atau registrasi akun.</p>${buildPublicAdvancedStats(attendance, accounts, publicStatsSnapshot.analytics || [])}</section>`;
 
   const maximum = Math.max(1, ...dates.map(date => Math.max(grouped.get(date).attendance.length, grouped.get(date).accounts.length)));
   const tickStep = Math.max(1, Math.ceil(maximum / 5));
@@ -313,6 +562,7 @@ function buildPublicStatsDashboard(attendance, accounts) {
       ${bars}
     </svg></div>
     <div id="public-stats-details" class="public-stats-details" aria-live="polite"><p class="text-sm text-slate-500">Pilih salah satu batang untuk membuka Riwayat Tamu dan Registrasi Akun pada tanggal tersebut.</p></div>
+    ${buildPublicAdvancedStats(attendance, accounts, publicStatsSnapshot.analytics || [])}
   </section>`;
 }
 
@@ -322,10 +572,11 @@ function renderPublicStatsItems(rows, kind) {
     const name = safeText(item.Nama || item.FullName || item.Username, 'Anonim');
     const age = item.Umur || item.Age ? `${item.Umur || item.Age} thn` : '';
     const gender = item.Gender || item.Jenis_Kelamin || '';
-    const location = item.Negara || item.Country || item.Location || '';
+    const location = item.Negara || item.Country || item.country || item.Location || '';
+    const city = item.Kota || item.City || item.city || '';
     const detail = kind === 'attendance'
       ? (age || 'Pengunjung')
-      : ([age, gender, location].filter(Boolean).join(' · ') || 'Pengguna Baru');
+      : ([age, gender, [city, location].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || 'Pengguna Baru');
     const time = String(getWaktu(item) || '').match(/\b\d{1,2}:\d{2}(?::\d{2})?\b/)?.[0] || '';
     return `<article class="public-stats-record"><div><p class="font-bold text-slate-800">${escapeHtml(name)}</p><p class="text-xs text-slate-500 mt-1">${escapeHtml(detail)}</p></div>${time ? `<time class="text-xs text-slate-400">${escapeHtml(time)}</time>` : ''}</article>`;
   }).join('');
@@ -362,12 +613,13 @@ function resetPublicStatsDetails() {
 
 async function refreshPublicHomeStats(forceRefresh = false) {
   const requestSequence = ++publicStatsRequestSequence;
-  const [attResult, usersResult] = await Promise.allSettled([
+  const [attResult, usersResult, analyticsResult] = await Promise.allSettled([
     getCachedData('Visitor_Attendance', forceRefresh),
-    getCachedData('Users', forceRefresh)
+    getCachedData('Users', forceRefresh),
+    getCachedData('Analytics', forceRefresh)
   ]);
   if (requestSequence !== publicStatsRequestSequence) return;
-  if (attResult.status === 'rejected' && usersResult.status === 'rejected') {
+  if (attResult.status === 'rejected' && usersResult.status === 'rejected' && analyticsResult.status === 'rejected') {
     throw new Error('Data buku tamu dan akun Visitor tidak dapat dimuat.');
   }
 
@@ -379,13 +631,17 @@ async function refreshPublicHomeStats(forceRefresh = false) {
       .filter(isVisitorAccountRecord)
       .reverse()
     : [];
-  publicStatsSnapshot = { attendance, accounts };
+  const analytics = analyticsResult.status === 'fulfilled'
+    ? [...(Array.isArray(analyticsResult.value.data) ? analyticsResult.value.data : [])].filter(Boolean)
+    : [];
+  publicStatsSnapshot = { attendance, accounts, analytics };
 
   const statsContainer = document.getElementById('public-stats-container');
   if (!statsContainer) return;
   const failedSources = [
     attResult.status === 'rejected' ? 'Buku Tamu' : '',
-    usersResult.status === 'rejected' ? 'Akun Visitor' : ''
+    usersResult.status === 'rejected' ? 'Akun Visitor' : '',
+    analyticsResult.status === 'rejected' ? 'Analytics' : ''
   ].filter(Boolean);
   const warning = failedSources.length
     ? `<p class="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-800">Sebagian statistik tidak dapat dimuat: ${escapeHtml(failedSources.join(', '))}.</p>`
@@ -432,8 +688,12 @@ async function renderPublicHome(r) {
     return;
   }
 
-  const img = safeImageUrl(x.HeroImage_URL || x.Hero_Image_URL || x.Hero_URL || x.Image_URL || x.ImageURL || x.CoverImage_URL);
-  const htmlHero = `<div class="bg-white rounded-3xl p-8 md:p-14 shadow-sm border border-slate-200 flex flex-col md:flex-row items-center gap-10">${img ? `<img src="${escapeHtml(img)}" onerror="this.style.display='none'" class="w-36 h-36 md:w-52 md:h-52 rounded-full object-cover shadow-xl border-4 border-white" alt="">` : ''}<div class="text-center md:text-left flex-1"><h1 class="text-3xl md:text-5xl font-black text-slate-900 leading-tight">${escapeHtml(safeText(x.Title))}</h1><p class="text-blue-600 font-bold mt-3">${escapeHtml(safeText(x.Subtitle))}</p><p class="text-slate-500 mt-4 max-w-2xl text-sm md:text-base leading-relaxed whitespace-pre-line">${escapeHtml(safeText(x.Description))}</p></div></div>`;
+  const img = safeImageUrl(x.Avatar_URL || x.HeroImage_URL || x.Hero_Image_URL || x.Hero_URL || x.Image_URL || x.ImageURL || x.CoverImage_URL);
+  const profileName = safeText(x.FullName, safeText(x.Title, 'Portfolio'));
+  const profileTitle = safeText(x.Title, '');
+  const profileSubtitle = safeText(x.Subtitle, '');
+  const profileDescription = safeText(x.Hero_Description || x.Description, '');
+  const htmlHero = `<div class="bg-white rounded-3xl p-8 md:p-14 shadow-sm border border-slate-200 flex flex-col md:flex-row items-center gap-8 md:gap-10">${img ? `<img src="${escapeHtml(img)}" onerror="this.style.display='none'" class="w-36 h-36 md:w-52 md:h-52 rounded-full object-cover shadow-xl border-4 border-white shrink-0" alt="Foto profil ${escapeHtml(profileName)}">` : ''}<div class="text-center md:text-left flex-1 min-w-0"><p class="text-xs font-black uppercase tracking-[0.18em] text-blue-600 mb-2">Profil</p><h1 class="text-3xl md:text-5xl font-black text-slate-900 leading-tight">${escapeHtml(profileName)}</h1>${profileTitle ? `<p class="text-blue-600 font-bold mt-3">${escapeHtml(profileTitle)}</p>` : ''}${profileSubtitle ? `<p class="text-slate-500 mt-2 text-sm md:text-base font-semibold">${escapeHtml(profileSubtitle)}</p>` : ''}${profileDescription ? `<p class="text-slate-500 mt-4 max-w-2xl text-sm md:text-base leading-relaxed whitespace-pre-line">${escapeHtml(profileDescription)}</p>` : ''}</div></div>`;
   const visitorWelcome = currentUser
     ? `<div class="bg-slate-900 rounded-3xl p-5 sm:p-6 text-white shadow-lg flex items-center gap-4"><span class="w-12 h-12 rounded-2xl bg-white/10 text-blue-300 flex items-center justify-center text-xl shrink-0"><i class="fas fa-user"></i></span><div class="min-w-0"><p class="text-xs uppercase tracking-wider text-slate-400 font-bold">Dashboard Visitor</p><h2 class="font-black text-lg truncate">Halo, ${escapeHtml(safeText(currentUser.FullName, 'Visitor'))}</h2><p class="text-sm text-slate-400 truncate">${escapeHtml(safeText(currentUser.Email))}</p></div></div>`
     : '';
@@ -447,7 +707,7 @@ async function renderPublicHome(r) {
   </nav>`;
   
   e.className = 'flex flex-col gap-6 animate-fade-in w-full';
-  const hasCachedStats = publicStatsSnapshot.attendance.length || publicStatsSnapshot.accounts.length;
+  const hasCachedStats = publicStatsSnapshot.attendance.length || publicStatsSnapshot.accounts.length || publicStatsSnapshot.analytics?.length;
   const initialStats = hasCachedStats
     ? buildPublicStatsDashboard(publicStatsSnapshot.attendance, publicStatsSnapshot.accounts)
     : '<div class="text-center text-slate-500 text-sm py-12 bg-white rounded-3xl border shadow-sm"><i class="fas fa-spinner fa-spin text-3xl mb-3 text-blue-500"></i><br>Menarik Data Komunitas...</div>';
@@ -458,7 +718,7 @@ async function renderPublicHome(r) {
   refreshPublicHomeStats().catch(err => {
     console.error('Gagal memuat statistik pengunjung:', err);
     const statsContainer = document.getElementById('public-stats-container');
-    if (statsContainer && (publicStatsSnapshot.attendance.length || publicStatsSnapshot.accounts.length)) {
+    if (statsContainer && (publicStatsSnapshot.attendance.length || publicStatsSnapshot.accounts.length || publicStatsSnapshot.analytics?.length)) {
       statsContainer.insertAdjacentHTML('afterbegin', '<p class="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-800">Sinkronisasi gagal. Menampilkan statistik terakhir yang tersedia.</p>');
     } else if (statsContainer) {
       statsContainer.innerHTML = '<div class="p-4 text-center text-rose-500 text-sm bg-rose-50 rounded-2xl">Gagal memuat data statistik.</div>';
