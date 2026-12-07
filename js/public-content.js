@@ -199,9 +199,9 @@ let publicStatsSyncTimer = null;
 let selectedPublicStatsDate = '';
 let publicStatsRequestSequence = 0;
 
-// Visitor analytics use the existing Analytics sheet. Location uses precise
-// browser geolocation when permission is granted, with approximate IP lookup
-// only as a fallback; the IP and coordinates are never stored.
+// Visitor analytics use the existing Analytics sheet. Location is resolved
+// silently from the public IP providers below; no browser permission prompt
+// is shown and the IP itself is never stored.
 let publicPageVisitStartedAt = 0;
 let publicPageVisitName = '';
 let publicPageVisitSession = '';
@@ -224,32 +224,22 @@ function getPublicAutoLocation() {
     try { sessionStorage.setItem('public_auto_location', JSON.stringify(publicAutoLocation)); } catch (_) {}
     return publicAutoLocation;
   };
-  const ipFallback = () => fetchJsonWithTimeout('https://ipwho.is/?fields=success,country,city', 3000)
-    .then(result => saveLocation(result?.success
-      ? { Country: String(result.country || '').trim(), City: String(result.city || '').trim() }
-      : {}))
-    .catch(() => saveLocation({}));
-  const precise = new Promise(resolve => {
-    if (!navigator.geolocation) return resolve(null);
-    navigator.geolocation.getCurrentPosition(async position => {
-      try {
-        const lat = Number(position.coords.latitude).toFixed(6);
-        const lon = Number(position.coords.longitude).toFixed(6);
-        // Use the most detailed reverse-geocode response available.  At zoom=10
-        // Nominatim may return a neighbouring regency; zoom=18 keeps the exact
-        // administrative address and lets us choose the correct city/regency.
-        const result = await fetchJsonWithTimeout(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&lat=${lat}&lon=${lon}&accept-language=id`, 5000);
-        const address = result?.address || {};
-        const country = String(address.country || '').trim();
-        const city = String(address.city || address.municipality || address.town || address.county || address.city_district || address.state_district || '').trim();
-        resolve(country || city ? { Country: country, City: city } : null);
-      } catch (_) { resolve(null); }
-    }, () => resolve(null), { enableHighAccuracy: true, maximumAge: 300000, timeout: 6000 });
-  });
-  publicAutoLocationPromise = Promise.race([
-    precise,
-    new Promise(resolve => setTimeout(() => resolve(null), 6500))
-  ]).then(location => location ? saveLocation(location) : ipFallback());
+  const providers = [
+    fetchJsonWithTimeout('https://ipapi.co/json/', 3500).then(result => ({
+      Country: String(result?.country_name || '').trim(),
+      City: ''
+    })),
+    fetchJsonWithTimeout('https://ipwho.is/?fields=success,country,city', 3500).then(result => ({
+      Country: result?.success ? String(result.country || '').trim() : '',
+      City: ''
+    }))
+  ];
+  // IP geolocation is approximate. Prefer the first complete response and do
+  // not ask the visitor for GPS permission, which can also return a wrong city.
+  publicAutoLocationPromise = Promise.allSettled(providers)
+    .then(results => results.map(item => item.status === 'fulfilled' ? item.value : {})
+      .find(location => location.Country || location.City) || {})
+    .then(saveLocation);
   return publicAutoLocationPromise;
 }
 
@@ -376,10 +366,10 @@ function publicStatsValue(row, keys) {
 }
 
 function publicStatsGender(row) {
-  const raw = publicStatsValue(row, ['Gender', 'gender', 'Jenis_Kelamin', 'Jenis Kelamin', 'JenisKelamin', 'Sex', 'sex']);
-  const normalized = raw.toLowerCase().replace(/[\s_-]+/g, '');
-  if (/^(l|lakilaki|male|pria|m)$/.test(normalized)) return 'male';
-  if (/^(p|perempuan|female|wanita|f)$/.test(normalized)) return 'female';
+  const raw = publicStatsValue(row, ['Gender', 'gender', 'GENDER', 'Jenis_Kelamin', 'Jenis Kelamin', 'JenisKelamin', 'Jenis Gender', 'Sex', 'sex']);
+  const normalized = raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s_.-]+/g, '');
+  if (/^(l|lakilaki|male|pria|man|m)$/.test(normalized)) return 'male';
+  if (/^(p|perempuan|female|wanita|woman|f)$/.test(normalized)) return 'female';
   return '';
 }
 
@@ -408,6 +398,16 @@ function publicStatsLocationValue(value, kind) {
       .trim();
   }
   return cleaned;
+}
+
+function publicStatsLocationTrusted(row) {
+  return Boolean(publicStatsValue(row, ['LocationAccuracy', 'LocationSource', 'CitySource', 'GeoLocation', 'Latitude', 'Lat', 'Longitude', 'Lon']));
+}
+
+function publicStatsPageLabel(value) {
+  const normalized = String(value || '').replace(/^https?:\/\/[^/]+/i, '').replace(/^\/+/, '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!normalized) return 'Home';
+  return normalized.split(' ').map(word => word ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase() : '').join(' ');
 }
 
 function publicAnalyticsDate(row) {
@@ -463,7 +463,7 @@ function buildPublicAdvancedStats(attendance, accounts, analytics) {
     publicStatsLocationValue(publicStatsValue(row, ['Kota', 'City', 'city', 'Kabupaten', 'Kota_Kabupaten']), 'city')
   );
   const locationRecords = profileLocationRecords.length ? profileLocationRecords : [...locationSessions.values()];
-  const gender = { male: 0, female: 0, other: 0 };
+  const gender = { male: 0, female: 0 };
   const ages = [
     { label: '2-5', min: 2, max: 5, male: 0, female: 0, total: 0 },
     { label: '6-9', min: 6, max: 9, male: 0, female: 0, total: 0 },
@@ -483,32 +483,36 @@ function buildPublicAdvancedStats(attendance, accounts, analytics) {
     const sexKey = publicStatsGender(row);
     const age = publicStatsAge(row);
     const validAge = Number.isFinite(age) && age >= 2 && age < 120;
-    if (!sexKey && !validAge) return;
-    gender[sexKey || 'other']++;
+    // Only count records whose gender is explicitly Laki-laki/Perempuan. This
+    // keeps the donut and pyramid honest and prevents an artificial grey
+    // “Belum diisi” category from swallowing valid demographic data.
+    if (!sexKey) return;
+    gender[sexKey]++;
     if (validAge) {
       const bucket = ages.find(item => age >= item.min && age <= item.max);
       if (bucket) {
         bucket.total++;
-        if (sexKey !== 'other') bucket[sexKey]++;
+        bucket[sexKey]++;
       }
     }
   });
   locationRecords.forEach(row => {
     const country = publicStatsLocationValue(publicStatsValue(row, ['Negara', 'Country', 'country', 'Negara_Asal']), 'country');
-    const city = publicStatsLocationValue(publicStatsValue(row, ['Kota', 'City', 'city', 'Kabupaten', 'Kota_Kabupaten']), 'city');
+    // IP-only city results are often the ISP gateway (for example Blitar), not
+    // the visitor's actual city. Only plot city/regency when the record carries
+    // an explicit accuracy/source or coordinate marker.
+    const city = publicStatsLocationTrusted(row)
+      ? publicStatsLocationValue(publicStatsValue(row, ['Kota', 'City', 'city', 'Kabupaten', 'Kota_Kabupaten']), 'city')
+      : '';
     if (country) countries.set(country, (countries.get(country) || 0) + 1);
     if (city) cities.set(city, (cities.get(city) || 0) + 1);
   });
 
-  const genderCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>DEMOGRAFI</p><h3>Jenis Kelamin</h3></div><i class="fas fa-venus-mars"></i></div>${publicStatsDonut([{ label: 'Laki-laki', value: gender.male }, { label: 'Perempuan', value: gender.female }, { label: 'Belum diisi', value: gender.other }])}<small class="public-stats-source-note">Berdasarkan data profil dan buku tamu.</small></section>`;
+  const genderCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>DEMOGRAFI</p><h3>Jenis Kelamin</h3></div><i class="fas fa-venus-mars"></i></div>${publicStatsDonut([{ label: 'Laki-laki', value: gender.male }, { label: 'Perempuan', value: gender.female }])}<small class="public-stats-source-note">Berdasarkan data gender yang tersimpan di Buku Tamu.</small></section>`;
 
   const maxAge = Math.max(1, ...ages.map(item => item.total));
   const ageRows = ages.map(item => {
-    const neutral = !item.male && !item.female && item.total;
-    const leftWidth = neutral ? item.total : item.male;
-    const leftCount = neutral ? item.total : item.male;
-    const leftColor = neutral ? '#94a3b8' : '#3b82f6';
-    return `<div class="public-stats-pyramid-row"><div class="public-stats-pyramid-side"><b>${leftCount}</b><i style="width:${leftWidth / maxAge * 100}%;background:${leftColor}"></i></div><span>${item.label}</span><div class="public-stats-pyramid-side is-female"><i style="width:${item.female / maxAge * 100}%"></i><b>${item.female}</b></div></div>`;
+    return `<div class="public-stats-pyramid-row"><div class="public-stats-pyramid-side"><b>${item.male}</b><i style="width:${item.male / maxAge * 100}%;background:#3b82f6"></i></div><span>${item.label}</span><div class="public-stats-pyramid-side is-female"><i style="width:${item.female / maxAge * 100}%;background:#ec4899"></i><b>${item.female}</b></div></div>`;
   }).join('');
   const ageCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>DEMOGRAFI</p><h3>Piramida Umur</h3></div><i class="fas fa-people-group"></i></div><div class="public-stats-pyramid-legend"><span><i></i>Laki-laki</span><span><i></i>Perempuan</span></div><div class="public-stats-pyramid">${ageRows}</div><small class="public-stats-source-note">Jumlah profil per kelompok umur.</small></section>`;
 
@@ -517,7 +521,7 @@ function buildPublicAdvancedStats(attendance, accounts, analytics) {
     const max = Math.max(1, ...items.map(item => item[1]));
     return `<div class="public-stats-location-group"><h4><i class="fas ${icon}"></i>${title}</h4>${items.length ? items.map(([name, count]) => `<div class="public-stats-location-row"><div><span>${escapeHtml(name)}</span><b>${count}</b></div><i style="--bar-width:${count / max * 100}%;--bar-color:${color}"></i></div>`).join('') : '<p class="public-stats-no-data">Belum ada data.</p>'}</div>`;
   };
-  const locationCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>DEMOGRAFI</p><h3>Lokasi Pengunjung</h3></div><i class="fas fa-location-dot"></i></div><div class="public-stats-location-grid">${renderLocationList(countries, 'Negara', 'fa-earth-asia', '#0ea5e9')}${renderLocationList(cities, 'Kota/Kabupaten', 'fa-city', '#8b5cf6')}</div><small class="public-stats-source-note">Kota/kabupaten diprioritaskan dari reverse-geocoding GPS browser; jika izin lokasi ditolak, data memakai perkiraan IP.</small></section>`;
+  const locationCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>DEMOGRAFI</p><h3>Lokasi Pengunjung</h3></div><i class="fas fa-location-dot"></i></div><div class="public-stats-location-grid">${renderLocationList(countries, 'Negara', 'fa-earth-asia', '#0ea5e9')}${renderLocationList(cities, 'Kota/Kabupaten', 'fa-city', '#8b5cf6')}</div><small class="public-stats-source-note">Negara diambil otomatis dari IP tanpa izin browser. Kota/kabupaten hanya ditampilkan jika ada sumber lokasi terverifikasi agar tidak menampilkan kota ISP yang keliru.</small></section>`;
 
   const pageTotals = new Map();
   pageEvents.forEach(row => {
@@ -535,7 +539,7 @@ function buildPublicAdvancedStats(attendance, accounts, analytics) {
   const pageRows = [...pageTotals.entries()].sort((a, b) => b[1].visits - a[1].visits).slice(0, 6);
   const pageMax = Math.max(1, ...pageRows.map(([, value]) => value.visits));
   const pageColors = ['#93c5fd', '#60a5fa', '#3b82f6', '#1d4ed8'];
-  const pageCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>PERILAKU</p><h3>Halaman &amp; Durasi Aktif</h3></div><i class="fas fa-layer-group"></i></div><div class="public-stats-stack-legend"><span><i></i>&lt;10 dtk</span><span><i></i>10-29 dtk</span><span><i></i>30-59 dtk</span><span><i></i>&gt;=60 dtk</span></div>${pageRows.length ? `<div class="public-stats-page-chart">${pageRows.map(([page, value]) => `<div class="public-stats-page-bar"><div class="public-stats-page-stack" style="height:${value.visits / pageMax * 100}%" title="${escapeHtml(page)}: ${value.visits} kunjungan; aktif ${Math.floor(value.duration / 60)}m ${value.duration % 60}d">${value.buckets.map((count, i) => `<i style="flex:${count};background:${pageColors[i]}" title="${count} kunjungan aktif"></i>`).join('')}</div><b>${value.visits}</b><span>${escapeHtml(page)}</span><small>${Math.floor(value.duration / 60)}m ${value.duration % 60}d</small><small>${[...value.dates].sort().map(publicStatsCompactDateLabel).join(', ') || 'Tanpa tanggal'}</small></div>`).join('')}</div>` : '<p class="public-stats-no-data">Belum ada aktivitas halaman. Data tercatat setelah pengunjung berpindah halaman atau meninggalkan website.</p>'}<small class="public-stats-source-note">Tanggal di bawah setiap batang adalah tanggal aktivitas yang direkam.</small></section>`;
+  const pageCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>PERILAKU</p><h3>Halaman &amp; Durasi Aktif</h3></div><i class="fas fa-layer-group"></i></div><div class="public-stats-stack-legend"><span><i></i>&lt;10 dtk</span><span><i></i>10-29 dtk</span><span><i></i>30-59 dtk</span><span><i></i>&gt;=60 dtk</span></div>${pageRows.length ? `<div class="public-stats-page-chart">${pageRows.map(([page, value]) => { const pageLabel = publicStatsPageLabel(page); return `<div class="public-stats-page-bar"><div class="public-stats-page-stack" style="height:${value.visits / pageMax * 100}%" title="${escapeHtml(pageLabel)}: ${value.visits} kunjungan; aktif ${Math.floor(value.duration / 60)}m ${value.duration % 60}d">${value.buckets.map((count, i) => `<i style="flex:${count};background:${pageColors[i]}" title="${count} kunjungan aktif"></i>`).join('')}</div><b>${value.visits}</b><span title="${escapeHtml(pageLabel)}">${escapeHtml(pageLabel)}</span><small>${Math.floor(value.duration / 60)}m ${value.duration % 60}d</small><small>${[...value.dates].sort().map(publicStatsCompactDateLabel).join(', ') || 'Tanpa tanggal'}</small></div>`; }).join('')}</div>` : '<p class="public-stats-no-data">Belum ada aktivitas halaman. Data tercatat setelah pengunjung berpindah halaman atau meninggalkan website.</p>'}<small class="public-stats-source-note">Tanggal di bawah setiap batang adalah tanggal aktivitas yang direkam.</small></section>`;
 
   const hourly = Array(24).fill(0);
   pageEvents.forEach(row => { const date = publicAnalyticsDate(row); if (date) hourly[date.getHours()]++; });
