@@ -709,13 +709,19 @@ async function requestEmailOTP() {
       'att-age'
     ).value.trim();
 
+  const gender =
+    document.getElementById(
+      'att-gender'
+    ).value.trim();
+
   if (
     !name ||
     !age ||
+    !gender ||
     !email
   ) {
     showToast(
-      "Lengkapi Nama, Umur, dan Alamat Email terlebih dahulu!",
+      "Lengkapi Nama, Umur, Jenis Kelamin, dan Alamat Email terlebih dahulu!",
       "warning"
     );
     return;
@@ -986,6 +992,11 @@ async function submitAttendance() {
       .getElementById('att-age')
       .value.trim();
 
+  const gender =
+    document
+      .getElementById('att-gender')
+      .value.trim();
+
   const email =
     document
       .getElementById('att-email')
@@ -999,10 +1010,11 @@ async function submitAttendance() {
   if (
     !name ||
     !age ||
+    !gender ||
     !email
   ) {
     showToast(
-      "Harap isi seluruh kolom biodata terlebih dahulu!",
+      "Harap isi nama, umur, jenis kelamin, dan email terlebih dahulu!",
       "warning"
     );
     return;
@@ -1101,6 +1113,7 @@ async function submitAttendance() {
           data: {
             fullName: name,
             age: age,
+            gender: gender,
             email: email,
             browserInfo: browserInfo,
             locationIP: locationIP,

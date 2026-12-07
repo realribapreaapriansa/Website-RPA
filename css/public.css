@@ -483,6 +483,7 @@
 .public-stats-pyramid-legend span + span i { background: #ec4899; }
 .public-stats-pyramid-row { display: grid; grid-template-columns: minmax(0, 1fr) 48px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 24px; }
 .public-stats-pyramid-row > span { color: #64748b; font-size: .67rem; font-weight: 800; text-align: center; }
+.public-stats-age-total { display: block; margin-top: 2px; color: #0f172a; font-size: .72rem; }
 .public-stats-pyramid-side { display: flex; align-items: center; justify-content: flex-end; gap: 5px; height: 17px; }
 .public-stats-pyramid-side i { height: 13px; min-width: 2px; border-radius: 4px 0 0 4px; background: #3b82f6; }
 .public-stats-pyramid-side b { min-width: 12px; color: #64748b; font-size: .61rem; text-align: right; }
@@ -510,6 +511,7 @@
 .public-stats-page-bar > b { color: #334155; font-size: .63rem; }
 .public-stats-page-bar > span { max-width: 72px; overflow: hidden; color: #64748b; font-size: .59rem; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .public-stats-page-bar > small { color: #94a3b8; font-size: .56rem; white-space: nowrap; }
+.public-stats-device-dates { display: grid; gap: 4px; margin-top: 8px; color: #64748b; font-size: .61rem; line-height: 1.35; }
 .public-stats-svg-scroll { max-width: 100%; overflow-x: auto; }
 .public-stats-svg-scroll svg { display: block; width: 100%; min-width: 360px; height: auto; }
 
