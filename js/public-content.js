@@ -422,11 +422,17 @@ function buildPublicAdvancedStats(attendance, accounts, analytics) {
   const locationRecords = locationSessions.size ? [...locationSessions.values()] : profiles;
   const gender = { male: 0, female: 0, other: 0 };
   const ages = [
-    { label: '0-17', min: 0, max: 17, male: 0, female: 0, total: 0 },
-    { label: '18-24', min: 18, max: 24, male: 0, female: 0, total: 0 },
-    { label: '25-34', min: 25, max: 34, male: 0, female: 0, total: 0 },
-    { label: '35-44', min: 35, max: 44, male: 0, female: 0, total: 0 },
-    { label: '45+', min: 45, max: Infinity, male: 0, female: 0, total: 0 }
+    { label: '2-5', min: 2, max: 5, male: 0, female: 0, total: 0 },
+    { label: '6-9', min: 6, max: 9, male: 0, female: 0, total: 0 },
+    { label: '10-12', min: 10, max: 12, male: 0, female: 0, total: 0 },
+    { label: '13-15', min: 13, max: 15, male: 0, female: 0, total: 0 },
+    { label: '16-18', min: 16, max: 18, male: 0, female: 0, total: 0 },
+    { label: '19-25', min: 19, max: 25, male: 0, female: 0, total: 0 },
+    { label: '26-45', min: 26, max: 45, male: 0, female: 0, total: 0 },
+    { label: '46-60', min: 46, max: 60, male: 0, female: 0, total: 0 },
+    { label: '61-70', min: 61, max: 70, male: 0, female: 0, total: 0 },
+    { label: '71-80', min: 71, max: 80, male: 0, female: 0, total: 0 },
+    { label: '81+', min: 81, max: Infinity, male: 0, female: 0, total: 0 }
   ];
   const countries = new Map();
   const cities = new Map();
@@ -494,7 +500,7 @@ function buildPublicAdvancedStats(attendance, accounts, analytics) {
   const lineGrid = [0, .5, 1].map(f => `<line x1="${lineLeft}" y1="${lineTop + f * (lineBottom - lineTop)}" x2="${lineW - 8}" y2="${lineTop + f * (lineBottom - lineTop)}" class="public-chart-gridline"/>`).join('');
   const lineDateKeys = [...new Set(pageEvents.map(publicStatsDateKey).filter(key => key !== 'undated'))].sort();
   const lineDateLabel = lineDateKeys.length ? `${publicStatsDateLabel(lineDateKeys[0])} - ${publicStatsDateLabel(lineDateKeys[lineDateKeys.length - 1])}` : 'Tanpa tanggal';
-  const lineCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>AKTIVITAS</p><h3>Waktu Aktif</h3></div><i class="fas fa-chart-line"></i></div>${pageEvents.some(publicAnalyticsDate) ? `<div class="public-stats-svg-scroll"><svg viewBox="0 0 ${lineW} ${lineH}" role="img" aria-label="Jumlah aktivitas menurut jam"><title>Aktivitas pengunjung per jam</title>${lineGrid}<polyline points="${linePoints}" fill="none" stroke="#2563eb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>${hourly.map((value, i) => { const x = lineLeft + i * (lineW - lineLeft - 8) / 23; const y = lineBottom - value / lineMax * (lineBottom - lineTop); return `<circle cx="${x}" cy="${y}" r="3" fill="#2563eb"><title>${String(i).padStart(2, '0')}:00 - ${value} kunjungan</title></circle>`; }).join('')}${[0, 6, 12, 18, 23].map(hour => `<text x="${lineLeft + hour * (lineW - lineLeft - 8) / 23}" y="139" text-anchor="middle" class="public-chart-y-label">${String(hour).padStart(2, '0')}:00</text>`).join('')}</svg></div>` : '<p class="public-stats-no-data">Belum ada data waktu kunjungan.</p>'}<small class="public-stats-source-note">Tanggal data: ${lineDateLabel}. Jam mengikuti waktu perangkat pengunjung.</small></section>`;
+  const lineCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>AKTIVITAS</p><h3>Waktu Aktif</h3></div><i class="fas fa-clock"></i></div>${pageEvents.some(publicAnalyticsDate) ? `<div class="public-stats-svg-scroll"><svg viewBox="0 0 ${lineW} ${lineH}" role="img" aria-label="Jumlah aktivitas menurut jam"><title>Aktivitas pengunjung per jam</title>${lineGrid}<polyline points="${linePoints}" fill="none" stroke="#2563eb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>${hourly.map((value, i) => { const x = lineLeft + i * (lineW - lineLeft - 8) / 23; const y = lineBottom - value / lineMax * (lineBottom - lineTop); return `<circle cx="${x}" cy="${y}" r="3" fill="#2563eb"><title>${String(i).padStart(2, '0')}:00 - ${value} kunjungan</title></circle>`; }).join('')}${[0, 6, 12, 18, 23].map(hour => `<text x="${lineLeft + hour * (lineW - lineLeft - 8) / 23}" y="139" text-anchor="middle" class="public-chart-y-label">${String(hour).padStart(2, '0')}:00</text>`).join('')}</svg></div>` : '<p class="public-stats-no-data">Belum ada data waktu kunjungan.</p>'}<small class="public-stats-source-note">Tanggal data: ${lineDateLabel}. Jam mengikuti waktu perangkat pengunjung.</small></section>`;
 
   const daily = new Map();
   const deviceNames = ['Desktop', 'Mobile', 'Tablet'];
@@ -522,7 +528,7 @@ function buildPublicAdvancedStats(attendance, accounts, analytics) {
     return `<polygon points="${upperPoints.concat(lowerPoints).join(' ')}" fill="${areaColors[series]}" fill-opacity=".7"><title>${deviceNames[series]}</title></polygon>`;
   }).join('');
   const areaDateRows = days.map(([date, values]) => `<span>${publicStatsDateLabel(date)}: Desktop ${values[0]}, Mobile ${values[1]}, Tablet ${values[2]}</span>`).join('');
-  const areaCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>PERANGKAT</p><h3>Desktop, Mobile &amp; Tablet</h3></div><i class="fas fa-laptop-mobile"></i></div><div class="public-stats-chart-legend">${deviceNames.map((name, i) => `<span><i style="--legend-color:${areaColors[i]}"></i>${name}</span>`).join('')}</div>${days.length ? `<div class="public-stats-svg-scroll"><svg viewBox="0 0 ${areaW} ${areaH}" role="img" aria-label="Grafik area kunjungan berdasarkan perangkat"><title>Kunjungan menurut jenis perangkat per hari</title>${areaLayers}${days.map(([date], i) => `<text x="${xAt(i)}" y="145" text-anchor="middle" class="public-chart-y-label">${publicStatsCompactDateLabel(date)}</text>`).join('')}</svg></div><div class="public-stats-device-dates">${areaDateRows}</div>` : '<p class="public-stats-no-data">Belum ada data perangkat.</p>'}<small class="public-stats-source-note">Tanggal dan jumlah di bawah grafik memastikan perangkat tercatat per hari.</small></section>`;
+  const areaCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>PERANGKAT</p><h3>Desktop, Mobile &amp; Tablet</h3></div><i class="fas fa-microchip"></i></div><div class="public-stats-chart-legend">${deviceNames.map((name, i) => `<span><i style="--legend-color:${areaColors[i]}"></i>${name}</span>`).join('')}</div>${days.length ? `<div class="public-stats-svg-scroll"><svg viewBox="0 0 ${areaW} ${areaH}" role="img" aria-label="Grafik area kunjungan berdasarkan perangkat"><title>Kunjungan menurut jenis perangkat per hari</title>${areaLayers}${days.map(([date], i) => `<text x="${xAt(i)}" y="145" text-anchor="middle" class="public-chart-y-label">${publicStatsCompactDateLabel(date)}</text>`).join('')}</svg></div><div class="public-stats-device-dates">${areaDateRows}</div>` : '<p class="public-stats-no-data">Belum ada data perangkat.</p>'}<small class="public-stats-source-note">Tanggal dan jumlah di bawah grafik memastikan perangkat tercatat per hari.</small></section>`;
   return `<div class="public-stats-card-grid">${genderCard}${ageCard}${locationCard}${pageCard}${lineCard}${areaCard}</div>`;
 }
 
@@ -542,7 +548,7 @@ function buildPublicStatsDashboard(attendance, accounts) {
     if (b === 'undated') return -1;
     return a.localeCompare(b);
   });
-  if (!dates.length) return `<section class="public-stats-panel"><div class="public-stats-heading"><div><p class="text-xs font-bold uppercase tracking-wider text-blue-600">Statistik Website</p><h2 class="text-xl font-black text-slate-900 mt-1">Statistik Pengunjung</h2></div><i class="fas fa-chart-pie text-blue-500 text-2xl" aria-hidden="true"></i></div><p class="text-sm text-slate-500 mb-4">Belum ada data buku tamu atau registrasi akun.</p>${buildPublicAdvancedStats(attendance, accounts, publicStatsSnapshot.analytics || [])}</section>`;
+  if (!dates.length) return `<section class="public-stats-panel"><div class="public-stats-title-box"><div class="public-stats-heading"><div><h2 class="text-xl font-black text-slate-900 mt-1">Statistik Pengunjung</h2></div><i class="fas fa-chart-pie text-blue-500 text-2xl" aria-hidden="true"></i></div></div><div class="public-stats-bar-box"><p class="text-sm text-slate-500 mb-4">Belum ada data buku tamu atau registrasi akun.</p></div>${buildPublicAdvancedStats(attendance, accounts, publicStatsSnapshot.analytics || [])}</section>`;
 
   const maximum = Math.max(1, ...dates.map(date => Math.max(grouped.get(date).attendance.length, grouped.get(date).accounts.length)));
   const tickStep = Math.max(1, Math.ceil(maximum / 5));
@@ -592,14 +598,15 @@ function buildPublicStatsDashboard(attendance, accounts) {
   }).join('');
 
   return `<section class="public-stats-panel mb-6" aria-labelledby="public-stats-heading">
-    <div class="public-stats-heading"><div><p class="text-xs font-bold uppercase tracking-wider text-blue-600">Grafik Batang</p><h2 id="public-stats-heading" class="text-xl font-black text-slate-900 mt-1">Statistik Pengunjung</h2><p class="text-xs text-slate-500 mt-1">Klik batang untuk melihat data pada tanggal tersebut.</p></div><i class="fas fa-chart-column text-blue-500 text-2xl" aria-hidden="true"></i></div>
-    <div class="public-chart-legend"><span><i class="public-chart-legend-dot public-chart-bar-attendance"></i>Buku Tamu</span><span><i class="public-chart-legend-dot public-chart-bar-accounts"></i>Registrasi Akun</span></div>
+    <div class="public-stats-title-box"><div class="public-stats-heading"><div><h2 id="public-stats-heading" class="text-xl font-black text-slate-900 mt-1">Statistik Pengunjung</h2></div><i class="fas fa-chart-column text-blue-500 text-2xl" aria-hidden="true"></i></div></div>
+    <div class="public-stats-bar-box"><h3 class="public-stats-bar-title">Data Buku Tamu &amp; Registrasi Akun</h3>
+    <div class="public-chart-legend"><span><i class="fas fa-book public-chart-legend-icon public-chart-bar-attendance" aria-hidden="true"></i>Buku Tamu</span><span><i class="fas fa-pen public-chart-legend-icon public-chart-bar-accounts" aria-hidden="true"></i>Registrasi Akun</span></div>
     <div class="public-chart-scroll"><svg class="public-stats-chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Grafik batang jumlah Buku Tamu dan Akun Terdaftar per tanggal">
       ${grid}<line x1="${left}" y1="${top}" x2="${left}" y2="${bottom}" class="public-chart-axis"/><line x1="${left}" y1="${bottom}" x2="${width - 8}" y2="${bottom}" class="public-chart-axis"/>
       <text x="13" y="${top + plotHeight / 2}" class="public-chart-axis-title" text-anchor="middle" transform="rotate(-90 13 ${top + plotHeight / 2})">Jumlah Data</text>
       ${bars}
     </svg></div>
-    <div id="public-stats-details" class="public-stats-details" aria-live="polite"><p class="text-sm text-slate-500">Pilih salah satu batang untuk membuka Riwayat Tamu dan Registrasi Akun pada tanggal tersebut.</p></div>
+    <div id="public-stats-details" class="public-stats-details" aria-live="polite"><p class="text-sm text-slate-500">Pilih salah satu batang untuk membuka Riwayat Tamu dan Registrasi Akun pada tanggal tersebut.</p></div></div>
     ${buildPublicAdvancedStats(attendance, accounts, publicStatsSnapshot.analytics || [])}
   </section>`;
 }
@@ -634,7 +641,7 @@ function showPublicStatsDetails(dateKey) {
     .forEach(group => group.setAttribute('aria-pressed', String(group.dataset.date === dateKey)));
   const dateLabel = publicStatsDateLabel(dateKey, true);
   panel.innerHTML = `<div class="public-stats-detail-heading"><div><h3 class="font-black text-slate-900">Detail ${escapeHtml(dateLabel)}</h3><p class="text-xs text-slate-500 mt-1">${attendance.length} tamu · ${accounts.length} registrasi akun</p></div><button type="button" class="public-stats-close" aria-label="Tutup detail" onclick="resetPublicStatsDetails()"><i class="fas fa-xmark"></i></button></div>
-    <div class="public-stats-detail-grid"><section><h4><i class="fas fa-book text-emerald-600"></i> Riwayat Tamu</h4>${renderPublicStatsItems(attendance, 'attendance')}</section><section><h4><i class="fas fa-user-plus text-blue-600"></i> Registrasi Akun</h4>${renderPublicStatsItems(accounts, 'accounts')}</section></div>`;
+    <div class="public-stats-detail-grid"><section><h4><i class="fas fa-book text-emerald-600"></i> Data Buku Tamu</h4>${renderPublicStatsItems(attendance, 'attendance')}</section><section><h4><i class="fas fa-pen text-blue-600"></i> Registrasi Akun</h4>${renderPublicStatsItems(accounts, 'accounts')}</section></div>`;
 }
 
 function resetPublicStatsDetails() {
