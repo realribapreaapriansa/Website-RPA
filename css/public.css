@@ -477,6 +477,13 @@
 .public-chart-bar-accounts { fill: #3b82f6; }
 .public-chart-date-group:hover .public-chart-bar { opacity: .78; }
 .public-stats-details { margin-top: 14px; padding: 14px; border: 1px solid #e2e8f0; border-radius: 16px; background: #f8fafc; }
+.public-stats-details > p { margin: 0; text-align: center; }
+.public-stats-date-caption { margin-top: 2px; color: #475569; font-size: .7rem; font-weight: 900; text-align: center; }
+.public-stats-summary { display: flex; justify-content: center; gap: 8px; margin: 12px auto 0; }
+.public-stats-summary > div { display: flex; align-items: center; gap: 7px; min-width: 116px; padding: 8px 10px; border: 1px solid #bfdbfe; border-radius: 12px; background: #fff; color: #475569; font-size: .65rem; font-weight: 800; }
+.public-stats-summary > div > i { color: #2563eb; }
+.public-stats-summary span { display: flex; flex-direction: column; }
+.public-stats-summary strong { color: #0f172a; font-size: .85rem; line-height: 1.1; }
 .public-stats-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .public-stats-close { width: 38px; height: 38px; flex: 0 0 38px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; color: #64748b; }
 .public-stats-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -540,6 +547,11 @@
 .public-stats-device-dates { display: grid; gap: 4px; margin-top: 8px; color: #64748b; font-size: .61rem; line-height: 1.35; }
 .public-stats-svg-scroll { max-width: 100%; overflow-x: auto; }
 .public-stats-svg-scroll svg { display: block; width: 100%; min-width: 360px; height: auto; }
+.public-radar-chart { display: block; width: 100%; min-width: 320px; height: auto; }
+.public-radar-grid { fill: none; stroke: #cbd5e1; stroke-width: 1; }
+.public-radar-axis { stroke: #cbd5e1; stroke-width: 1; }
+.public-radar-label { fill: #475569; font-size: 11px; font-weight: 900; }
+.public-radar-data { stroke-linejoin: round; }
 #btn-send-code { min-width: 92px; white-space: nowrap; font-size: .72rem; }
 .guest-name-row input, .guest-demographic-row input, .guest-demographic-row select { min-width: 0; }
 
@@ -553,6 +565,9 @@
     .guest-name-row, .guest-demographic-row { gap: 6px; }
     .guest-name-row label, .guest-demographic-row label { letter-spacing: .03em; font-size: .56rem; }
     .guest-name-row input, .guest-demographic-row input, .guest-demographic-row select { padding-inline: 8px; font-size: .72rem; }
+    .public-stats-summary { gap: 5px; }
+    .public-stats-summary > div { min-width: 0; flex: 1; padding: 7px 6px; font-size: .58rem; }
+    .public-stats-summary strong { font-size: .78rem; }
     .public-stats-card { padding: 15px; }
     .public-stats-donut-wrap { flex-direction: column; padding: 8px 0; }
     .public-stats-location-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }
