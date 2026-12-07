@@ -492,8 +492,8 @@
 .public-stats-record { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid #f1f5f9; }
 .public-stats-empty { padding: 12px 0; color: #94a3b8; font-size: .75rem; }
 
-.public-stats-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 18px; }
-.public-stats-card { min-width: 0; padding: 18px; border: 1px solid #e2e8f0; border-radius: 20px; background: linear-gradient(145deg, #fff, #fbfdff); }
+.public-stats-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.public-stats-card { min-width: 0; overflow: hidden; padding: 18px; border: 1px solid #e2e8f0; border-radius: 20px; background: linear-gradient(145deg, #fff, #fbfdff); }
 .public-stats-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .public-stats-card-heading p { margin: 0 0 3px; color: #64748b; font-size: .61rem; font-weight: 900; letter-spacing: .12em; }
 .public-stats-card-heading h3 { margin: 0; color: #0f172a; font-size: 1rem; font-weight: 900; }
@@ -537,8 +537,8 @@
 .public-stats-stack-legend span:nth-child(2) i { background: #60a5fa; }
 .public-stats-stack-legend span:nth-child(3) i { background: #3b82f6; }
 .public-stats-stack-legend span:nth-child(4) i { background: #1d4ed8; }
-.public-stats-page-chart { display: flex; align-items: end; justify-content: flex-start; gap: 18px; min-width: max-content; height: 215px; margin-top: 12px; padding: 12px 10px 0; border-bottom: 1px solid #cbd5e1; overflow-x: auto; }
-.public-stats-page-bar { display: flex; min-width: 88px; height: 100%; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; }
+.public-stats-page-chart { display: flex; align-items: end; justify-content: flex-start; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; gap: 10px; height: 215px; margin-top: 12px; padding: 12px 8px 0; border-bottom: 1px solid #cbd5e1; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
+.public-stats-page-bar { display: flex; min-width: 82px; height: 100%; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; }
 .public-stats-page-stack { display: flex; width: 25px; min-height: 2px; flex-direction: column-reverse; justify-content: flex-start; overflow: hidden; border-radius: 5px 5px 0 0; }
 .public-stats-page-stack > i { min-height: 0; }
 .public-stats-page-bar > b { color: #334155; font-size: .63rem; }

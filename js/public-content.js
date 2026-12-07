@@ -207,38 +207,46 @@ let publicPageVisitName = '';
 let publicPageVisitSession = '';
 let publicAutoLocationPromise = null;
 let publicAutoLocation = null;
+const PUBLIC_LOCATION_CACHE_VERSION = 2;
 
 function getPublicAutoLocation() {
   if (publicAutoLocation) return Promise.resolve(publicAutoLocation);
   if (publicAutoLocationPromise) return publicAutoLocationPromise;
   try {
     const cached = JSON.parse(sessionStorage.getItem('public_auto_location') || 'null');
-    if (cached && typeof cached === 'object') {
-      publicAutoLocation = cached;
-      return Promise.resolve(cached);
+    if (cached && typeof cached === 'object' && cached._version === PUBLIC_LOCATION_CACHE_VERSION) {
+      publicAutoLocation = { Country: String(cached.Country || ''), City: String(cached.City || '') };
+      return Promise.resolve(publicAutoLocation);
     }
   } catch (_) {}
 
   const saveLocation = location => {
-    publicAutoLocation = location || {};
-    try { sessionStorage.setItem('public_auto_location', JSON.stringify(publicAutoLocation)); } catch (_) {}
+    publicAutoLocation = { Country: String(location?.Country || ''), City: String(location?.City || '') };
+    try { sessionStorage.setItem('public_auto_location', JSON.stringify({ ...publicAutoLocation, _version: PUBLIC_LOCATION_CACHE_VERSION })); } catch (_) {}
     return publicAutoLocation;
   };
   const providers = [
     fetchJsonWithTimeout('https://ipapi.co/json/', 3500).then(result => ({
       Country: String(result?.country_name || '').trim(),
-      City: ''
+      City: String(result?.city || '').trim()
     })),
     fetchJsonWithTimeout('https://ipwho.is/?fields=success,country,city', 3500).then(result => ({
       Country: result?.success ? String(result.country || '').trim() : '',
-      City: ''
+      City: result?.success ? String(result.city || '').trim() : ''
     }))
   ];
-  // IP geolocation is approximate. Prefer the first complete response and do
-  // not ask the visitor for GPS permission, which can also return a wrong city.
+  // IP geolocation is approximate. A city is accepted only when both providers
+  // agree; this prevents a single ISP gateway result from dominating the chart.
   publicAutoLocationPromise = Promise.allSettled(providers)
-    .then(results => results.map(item => item.status === 'fulfilled' ? item.value : {})
-      .find(location => location.Country || location.City) || {})
+    .then(results => {
+      const locations = results.map(item => item.status === 'fulfilled' ? item.value : {}).filter(location => location.Country || location.City);
+      const country = locations.find(location => location.Country)?.Country || '';
+      const cityCandidates = locations.map(location => String(location.City || '').trim().toLowerCase()).filter(Boolean);
+      const city = cityCandidates.length >= 2 && cityCandidates.every(value => value === cityCandidates[0])
+        ? locations.find(location => String(location.City || '').trim())?.City || ''
+        : '';
+      return { Country: country, City: city };
+    })
     .then(saveLocation);
   return publicAutoLocationPromise;
 }
@@ -498,12 +506,7 @@ function buildPublicAdvancedStats(attendance, accounts, analytics) {
   });
   locationRecords.forEach(row => {
     const country = publicStatsLocationValue(publicStatsValue(row, ['Negara', 'Country', 'country', 'Negara_Asal']), 'country');
-    // IP-only city results are often the ISP gateway (for example Blitar), not
-    // the visitor's actual city. Only plot city/regency when the record carries
-    // an explicit accuracy/source or coordinate marker.
-    const city = publicStatsLocationTrusted(row)
-      ? publicStatsLocationValue(publicStatsValue(row, ['Kota', 'City', 'city', 'Kabupaten', 'Kota_Kabupaten']), 'city')
-      : '';
+    const city = publicStatsLocationValue(publicStatsValue(row, ['Kota', 'City', 'city', 'Kabupaten', 'Kota_Kabupaten']), 'city');
     if (country) countries.set(country, (countries.get(country) || 0) + 1);
     if (city) cities.set(city, (cities.get(city) || 0) + 1);
   });
@@ -521,7 +524,7 @@ function buildPublicAdvancedStats(attendance, accounts, analytics) {
     const max = Math.max(1, ...items.map(item => item[1]));
     return `<div class="public-stats-location-group"><h4><i class="fas ${icon}"></i>${title}</h4>${items.length ? items.map(([name, count]) => `<div class="public-stats-location-row"><div><span>${escapeHtml(name)}</span><b>${count}</b></div><i style="--bar-width:${count / max * 100}%;--bar-color:${color}"></i></div>`).join('') : '<p class="public-stats-no-data">Belum ada data.</p>'}</div>`;
   };
-  const locationCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>DEMOGRAFI</p><h3>Lokasi Pengunjung</h3></div><i class="fas fa-location-dot"></i></div><div class="public-stats-location-grid">${renderLocationList(countries, 'Negara', 'fa-earth-asia', '#0ea5e9')}${renderLocationList(cities, 'Kota/Kabupaten', 'fa-city', '#8b5cf6')}</div><small class="public-stats-source-note">Negara diambil otomatis dari IP tanpa izin browser. Kota/kabupaten hanya ditampilkan jika ada sumber lokasi terverifikasi agar tidak menampilkan kota ISP yang keliru.</small></section>`;
+  const locationCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>DEMOGRAFI</p><h3>Lokasi Pengunjung</h3></div><i class="fas fa-location-dot"></i></div><div class="public-stats-location-grid">${renderLocationList(countries, 'Negara', 'fa-earth-asia', '#0ea5e9')}${renderLocationList(cities, 'Kota/Kabupaten', 'fa-city', '#8b5cf6')}</div><small class="public-stats-source-note">Lokasi kota/kabupaten dikonsolidasikan dari dua penyedia IP dan ditampilkan sebagai perkiraan jaringan.</small></section>`;
 
   const pageTotals = new Map();
   pageEvents.forEach(row => {
@@ -554,11 +557,18 @@ function buildPublicAdvancedStats(attendance, accounts, analytics) {
   const deviceNames = ['Desktop', 'Mobile', 'Tablet'];
   const deviceColors = ['#3b82f6', '#10b981', '#f59e0b'];
   const deviceTotals = [0, 0, 0];
-  pageEvents.forEach(row => {
+  const deviceSessions = new Map();
+  pageEvents.forEach((row, rowIndex) => {
     const device = publicStatsValue(row, ['DeviceType', 'Device', 'Perangkat', 'Device_Type', 'Jenis_Perangkat']).toLowerCase();
     const index = /tablet|ipad/.test(device) ? 2 : /mobile|phone|hp|android|iphone/.test(device) ? 1 : /desktop|laptop|pc|windows|mac|linux/.test(device) ? 0 : -1;
-    if (index >= 0) deviceTotals[index]++;
+    if (index < 0) return;
+    // Analytics can contain several page_view/duration rows for one visit.
+    // Count one unique session per device instead of counting every event (or
+    // every Buku Tamu/akun record) repeatedly.
+    const sessionKey = publicStatsValue(row, ['SessionID', 'SessionId', 'sessionId']) || `analytics-${rowIndex}`;
+    if (!deviceSessions.has(sessionKey)) deviceSessions.set(sessionKey, index);
   });
+  deviceSessions.forEach(index => { deviceTotals[index]++; });
   const radarW = 360, radarH = 260, radarCx = 180, radarCy = 126, radarRadius = 84;
   const radarAngles = deviceNames.map((_, index) => -Math.PI / 2 + index * (Math.PI * 2 / 3));
   const radarPoint = (radius, index) => `${radarCx + Math.cos(radarAngles[index]) * radius},${radarCy + Math.sin(radarAngles[index]) * radius}`;
@@ -568,7 +578,7 @@ function buildPublicAdvancedStats(attendance, accounts, analytics) {
   const radarData = deviceNames.map((_, index) => radarPoint(radarRadius * deviceTotals[index] / radarMax, index)).join(' ');
   const deviceDateKeys = [...new Set(pageEvents.map(publicStatsDateKey).filter(key => key !== 'undated'))].sort();
   const deviceDateLabel = deviceDateKeys.length ? `${publicStatsDateLabel(deviceDateKeys[0])} - ${publicStatsDateLabel(deviceDateKeys[deviceDateKeys.length - 1])}` : 'Tanpa tanggal';
-  const areaCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>PERANGKAT</p><h3>Radar Perangkat</h3></div><i class="fas fa-microchip"></i></div><div class="public-stats-chart-legend">${deviceNames.map((name, i) => `<span><i style="--legend-color:${deviceColors[i]}"></i>${name} <b>${deviceTotals[i]}</b></span>`).join('')}</div>${pageEvents.length ? `<div class="public-stats-svg-scroll"><svg class="public-radar-chart" viewBox="0 0 ${radarW} ${radarH}" role="img" aria-label="Radar jumlah kunjungan berdasarkan perangkat"><title>Radar perangkat</title>${radarGrid}${radarAxes}<polygon points="${radarData}" class="public-radar-data" fill="${deviceColors[0]}" fill-opacity=".28" stroke="${deviceColors[0]}" stroke-width="3"/>${deviceNames.map((_, index) => { const point = radarPoint(radarRadius * deviceTotals[index] / radarMax, index).split(','); return `<circle cx="${point[0]}" cy="${point[1]}" r="4" fill="${deviceColors[index]}"><title>${deviceNames[index]}: ${deviceTotals[index]}</title></circle>`; }).join('')}</svg></div>` : '<p class="public-stats-no-data">Belum ada data perangkat.</p>'}<small class="public-stats-source-note">Tanggal data: ${deviceDateLabel}. Radar menampilkan total seluruh data Analytics.</small></section>`;
+  const areaCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>PERANGKAT</p><h3>Radar Perangkat</h3></div><i class="fas fa-microchip"></i></div><div class="public-stats-chart-legend">${deviceNames.map((name, i) => `<span><i style="--legend-color:${deviceColors[i]}"></i>${name} <b>${deviceTotals[i]}</b></span>`).join('')}</div>${deviceSessions.size ? `<div class="public-stats-svg-scroll"><svg class="public-radar-chart" viewBox="0 0 ${radarW} ${radarH}" role="img" aria-label="Radar sesi unik berdasarkan perangkat"><title>Radar perangkat</title>${radarGrid}${radarAxes}<polygon points="${radarData}" class="public-radar-data" fill="${deviceColors[0]}" fill-opacity=".28" stroke="${deviceColors[0]}" stroke-width="3"/>${deviceNames.map((_, index) => { const point = radarPoint(radarRadius * deviceTotals[index] / radarMax, index).split(','); return `<circle cx="${point[0]}" cy="${point[1]}" r="4" fill="${deviceColors[index]}"><title>${deviceNames[index]}: ${deviceTotals[index]} sesi unik</title></circle>`; }).join('')}</svg></div>` : '<p class="public-stats-no-data">Belum ada sesi perangkat.</p>'}<small class="public-stats-source-note">Tanggal data: ${deviceDateLabel}. Setiap SessionID dihitung satu kali.</small></section>`;
   return `<div class="public-stats-card-grid">${genderCard}${ageCard}${locationCard}${pageCard}${lineCard}${areaCard}</div>`;
 }
 

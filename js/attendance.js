@@ -707,7 +707,6 @@ function readAttendanceForm() {
 function showAttendanceMissingFields(form, includeCode = false) {
   const missing = [];
   if (!form.firstName) missing.push('Nama Depan');
-  if (!form.middleName) missing.push('Nama Tengah');
   if (!form.lastName) missing.push('Nama Belakang');
   if (!form.age) missing.push('Umur');
   if (!form.gender) missing.push('Jenis Kelamin');
