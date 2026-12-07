@@ -371,6 +371,29 @@ function publicStatsValue(row, keys) {
   return '';
 }
 
+function publicStatsGender(row) {
+  const raw = publicStatsValue(row, ['Gender', 'gender', 'Jenis_Kelamin', 'Jenis Kelamin', 'JenisKelamin', 'Sex', 'sex']);
+  const normalized = raw.toLowerCase().replace(/[\s_-]+/g, '');
+  if (/^(l|lakilaki|male|pria|m)$/.test(normalized)) return 'male';
+  if (/^(p|perempuan|female|wanita|f)$/.test(normalized)) return 'female';
+  return '';
+}
+
+function publicStatsAge(row) {
+  const raw = publicStatsValue(row, ['Age', 'age', 'Umur', 'umur', 'Usia', 'usia']);
+  const numeric = Number(raw.match(/\d+(?:[.,]\d+)?/)?.[0]?.replace(',', '.'));
+  if (Number.isFinite(numeric) && numeric >= 0 && numeric < 120) return Math.floor(numeric);
+  const birth = publicStatsValue(row, ['BirthDate', 'DateOfBirth', 'Tanggal_Lahir', 'Tanggal Lahir', 'BirthInfo']);
+  const date = birth ? new Date(birth) : null;
+  if (date && !Number.isNaN(date.getTime())) {
+    const now = new Date();
+    let age = now.getFullYear() - date.getFullYear();
+    if (now < new Date(now.getFullYear(), date.getMonth(), date.getDate())) age--;
+    return age >= 0 && age < 120 ? age : null;
+  }
+  return null;
+}
+
 function publicAnalyticsDate(row) {
   const raw = publicStatsValue(row, ['Timestamp', 'Waktu', 'CreatedAt', 'Date', 'Tanggal', 'VisitTime', 'Time']);
   if (!raw) return null;
@@ -437,11 +460,12 @@ function buildPublicAdvancedStats(attendance, accounts, analytics) {
   const countries = new Map();
   const cities = new Map();
   profiles.forEach(row => {
-    const sex = publicStatsValue(row, ['Gender', 'Jenis_Kelamin', 'Jenis Kelamin', 'Sex']).toLowerCase();
-    const sexKey = /^(l|laki|male|pria|m)$/.test(sex) || /laki-laki|male|pria/.test(sex) ? 'male' : /^(p|perempuan|female|wanita|f)$/.test(sex) || /perempuan|female|wanita/.test(sex) ? 'female' : 'other';
-    gender[sexKey]++;
-    const age = Number(publicStatsValue(row, ['Umur', 'Age', 'Usia']).match(/\d+/)?.[0]);
-    if (Number.isFinite(age) && age > 0 && age < 120) {
+    const sexKey = publicStatsGender(row);
+    const age = publicStatsAge(row);
+    const validAge = Number.isFinite(age) && age >= 2 && age < 120;
+    if (!sexKey && !validAge) return;
+    gender[sexKey || 'other']++;
+    if (validAge) {
       const bucket = ages.find(item => age >= item.min && age <= item.max);
       if (bucket) {
         bucket.total++;
@@ -456,14 +480,15 @@ function buildPublicAdvancedStats(attendance, accounts, analytics) {
     if (city) cities.set(city, (cities.get(city) || 0) + 1);
   });
 
-  const genderCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>DEMOGRAFI</p><h3>Jenis Kelamin</h3></div><i class="fas fa-venus-mars"></i></div>${publicStatsDonut([{ label: 'Laki-laki', value: gender.male }, { label: 'Perempuan', value: gender.female }, { label: 'Lainnya / belum diisi', value: gender.other }])}<small class="public-stats-source-note">Berdasarkan data profil dan buku tamu.</small></section>`;
+  const genderCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>DEMOGRAFI</p><h3>Jenis Kelamin</h3></div><i class="fas fa-venus-mars"></i></div>${publicStatsDonut([{ label: 'Laki-laki', value: gender.male }, { label: 'Perempuan', value: gender.female }, { label: 'Belum diisi', value: gender.other }])}<small class="public-stats-source-note">Berdasarkan data profil dan buku tamu.</small></section>`;
 
   const maxAge = Math.max(1, ...ages.map(item => item.total));
   const ageRows = ages.map(item => {
     const neutral = !item.male && !item.female && item.total;
     const leftWidth = neutral ? item.total : item.male;
+    const leftCount = neutral ? item.total : item.male;
     const leftColor = neutral ? '#94a3b8' : '#3b82f6';
-    return `<div class="public-stats-pyramid-row"><div class="public-stats-pyramid-side"><i style="width:${leftWidth / maxAge * 100}%;background:${leftColor}"></i><b>${item.male}</b></div><span>${item.label}<b class="public-stats-age-total">${item.total}</b></span><div class="public-stats-pyramid-side is-female"><i style="width:${item.female / maxAge * 100}%"></i><b>${item.female}</b></div></div>`;
+    return `<div class="public-stats-pyramid-row"><div class="public-stats-pyramid-side"><b>${leftCount}</b><i style="width:${leftWidth / maxAge * 100}%;background:${leftColor}"></i></div><span>${item.label}</span><div class="public-stats-pyramid-side is-female"><i style="width:${item.female / maxAge * 100}%"></i><b>${item.female}</b></div></div>`;
   }).join('');
   const ageCard = `<section class="public-stats-card"><div class="public-stats-card-heading"><div><p>DEMOGRAFI</p><h3>Piramida Umur</h3></div><i class="fas fa-people-group"></i></div><div class="public-stats-pyramid-legend"><span><i></i>Laki-laki</span><span><i></i>Perempuan</span></div><div class="public-stats-pyramid">${ageRows}</div><small class="public-stats-source-note">Jumlah profil per kelompok umur.</small></section>`;
 
@@ -509,9 +534,15 @@ function buildPublicAdvancedStats(attendance, accounts, analytics) {
     if (!date) return;
     const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
     if (!daily.has(key)) daily.set(key, [0, 0, 0]);
-    const device = publicStatsValue(row, ['DeviceType', 'Device', 'Perangkat']).toLowerCase();
-    const index = /tablet|ipad/.test(device) ? 2 : /mobile|phone|hp|android|iphone/.test(device) ? 1 : 0;
-    daily.get(key)[index]++;
+    const device = publicStatsValue(row, ['DeviceType', 'Device', 'Perangkat', 'Device_Type', 'Jenis_Perangkat']).toLowerCase();
+    const index = /tablet|ipad/.test(device)
+      ? 2
+      : /mobile|phone|hp|android|iphone/.test(device)
+        ? 1
+        : /desktop|laptop|pc|windows|mac|linux/.test(device)
+          ? 0
+          : -1;
+    if (index >= 0) daily.get(key)[index]++;
   });
   const days = [...daily.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-10);
   const areaW = Math.max(400, days.length * 48 + 50), areaH = 160, areaLeft = 30, areaTop = 12, areaBottom = 124;

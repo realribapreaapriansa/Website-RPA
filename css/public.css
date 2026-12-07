@@ -540,12 +540,19 @@
 .public-stats-device-dates { display: grid; gap: 4px; margin-top: 8px; color: #64748b; font-size: .61rem; line-height: 1.35; }
 .public-stats-svg-scroll { max-width: 100%; overflow-x: auto; }
 .public-stats-svg-scroll svg { display: block; width: 100%; min-width: 360px; height: auto; }
+#btn-send-code { min-width: 92px; white-space: nowrap; font-size: .72rem; }
+.guest-name-row input, .guest-demographic-row input, .guest-demographic-row select { min-width: 0; }
 
 @media (max-width: 760px) {
     .public-stats-card-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 480px) {
+    #guest-form-card { padding: 20px 16px; }
+    #btn-send-code { min-width: 82px; max-width: 82px; padding-inline: 6px; font-size: .62rem; line-height: 1.1; white-space: normal; }
+    .guest-name-row, .guest-demographic-row { gap: 6px; }
+    .guest-name-row label, .guest-demographic-row label { letter-spacing: .03em; font-size: .56rem; }
+    .guest-name-row input, .guest-demographic-row input, .guest-demographic-row select { padding-inline: 8px; font-size: .72rem; }
     .public-stats-card { padding: 15px; }
     .public-stats-donut-wrap { flex-direction: column; padding: 8px 0; }
     .public-stats-location-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }

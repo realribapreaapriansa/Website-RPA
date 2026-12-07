@@ -201,24 +201,34 @@
        </div>
 
        <div class="space-y-4">
-          <div>
-             <label class="text-[11px] font-extrabold text-slate-700 block mb-1.5 uppercase tracking-wider">Nama Lengkap</label>
-             <input type="text" id="att-name" placeholder="Nama sesuai identitas" class="w-full px-4 py-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold outline-none focus:border-blue-600 focus:bg-white transition-all">
+          <div class="guest-name-row grid grid-cols-3 gap-2">
+             <div>
+                <label for="att-first-name" class="text-[10px] font-extrabold text-slate-700 block mb-1.5 uppercase tracking-wider">Nama Depan</label>
+                <input type="text" id="att-first-name" autocomplete="given-name" placeholder="Depan" class="w-full px-3 py-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold outline-none focus:border-blue-600 focus:bg-white transition-all">
+             </div>
+             <div>
+                <label for="att-middle-name" class="text-[10px] font-extrabold text-slate-700 block mb-1.5 uppercase tracking-wider">Nama Tengah</label>
+                <input type="text" id="att-middle-name" autocomplete="additional-name" placeholder="Tengah" class="w-full px-3 py-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold outline-none focus:border-blue-600 focus:bg-white transition-all">
+             </div>
+             <div>
+                <label for="att-last-name" class="text-[10px] font-extrabold text-slate-700 block mb-1.5 uppercase tracking-wider">Nama Belakang</label>
+                <input type="text" id="att-last-name" autocomplete="family-name" placeholder="Belakang" class="w-full px-3 py-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold outline-none focus:border-blue-600 focus:bg-white transition-all">
+             </div>
           </div>
 
-          <div>
-             <label class="text-[11px] font-extrabold text-slate-700 block mb-1.5 uppercase tracking-wider">Umur</label>
-             <input type="number" id="att-age" placeholder="Contoh: 25" class="w-full px-4 py-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold outline-none focus:border-blue-600 focus:bg-white transition-all">
-          </div>
-
-          <div>
-             <label for="att-gender" class="text-[11px] font-extrabold text-slate-700 block mb-1.5 uppercase tracking-wider">Jenis Kelamin</label>
-             <select id="att-gender" class="w-full px-4 py-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold outline-none focus:border-blue-600 focus:bg-white transition-all">
-                <option value="">Pilih jenis kelamin</option>
-                <option value="Laki-laki">Laki-laki</option>
-                <option value="Perempuan">Perempuan</option>
-                <option value="Lainnya">Lainnya</option>
-             </select>
+          <div class="guest-demographic-row grid grid-cols-2 gap-2">
+             <div>
+                <label for="att-age" class="text-[10px] font-extrabold text-slate-700 block mb-1.5 uppercase tracking-wider">Umur</label>
+                <input type="number" id="att-age" placeholder="Contoh: 25" class="w-full px-3 py-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold outline-none focus:border-blue-600 focus:bg-white transition-all">
+             </div>
+             <div>
+                <label for="att-gender" class="text-[10px] font-extrabold text-slate-700 block mb-1.5 uppercase tracking-wider">Jenis Kelamin</label>
+                <select id="att-gender" class="w-full px-3 py-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold outline-none focus:border-blue-600 focus:bg-white transition-all">
+                   <option value="">Pilih jenis kelamin</option>
+                   <option value="Laki-laki">Laki-laki</option>
+                   <option value="Perempuan">Perempuan</option>
+                </select>
+             </div>
           </div>
 
           <div>

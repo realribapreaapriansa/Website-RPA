@@ -687,45 +687,41 @@ function startAutomaticFaceDetection() {
 /* ================================================================
    REQUEST OTP
    ================================================================ */
+function readAttendanceForm() {
+  const value = id => document.getElementById(id)?.value.trim() || '';
+  const firstName = value('att-first-name');
+  const middleName = value('att-middle-name');
+  const lastName = value('att-last-name');
+  return {
+    firstName,
+    middleName,
+    lastName,
+    fullName: [firstName, middleName, lastName].filter(Boolean).join(' '),
+    age: value('att-age'),
+    gender: value('att-gender'),
+    email: value('att-email'),
+    code: value('att-code')
+  };
+}
+
+function showAttendanceMissingFields(form, includeCode = false) {
+  const missing = [];
+  if (!form.firstName) missing.push('Nama Depan');
+  if (!form.middleName) missing.push('Nama Tengah');
+  if (!form.lastName) missing.push('Nama Belakang');
+  if (!form.age) missing.push('Umur');
+  if (!form.gender) missing.push('Jenis Kelamin');
+  if (!form.email) missing.push('Alamat Email');
+  if (includeCode && !form.code) missing.push('Kode Verifikasi');
+  if (!missing.length) return false;
+  showToast(`Kolom yang belum diisi: ${missing.join(', ')}.`, 'warning');
+  return true;
+}
+
 async function requestEmailOTP() {
-
-  const emailInput =
-    document.getElementById(
-      'att-email'
-    );
-
-  const email =
-    emailInput
-      ? emailInput.value.trim()
-      : '';
-
-  const name =
-    document.getElementById(
-      'att-name'
-    ).value.trim();
-
-  const age =
-    document.getElementById(
-      'att-age'
-    ).value.trim();
-
-  const gender =
-    document.getElementById(
-      'att-gender'
-    ).value.trim();
-
-  if (
-    !name ||
-    !age ||
-    !gender ||
-    !email
-  ) {
-    showToast(
-      "Lengkapi Nama, Umur, Jenis Kelamin, dan Alamat Email terlebih dahulu!",
-      "warning"
-    );
-    return;
-  }
+  const form = readAttendanceForm();
+  const { fullName: name, age, gender, email } = form;
+  if (showAttendanceMissingFields(form)) return;
 
   const parsedAge = Number(age);
   if (!Number.isFinite(parsedAge) || parsedAge < 1 || parsedAge > 150) {
@@ -981,44 +977,9 @@ function setGuestSession(fullName, email, attendanceResult = {}) {
 }
 
 async function submitAttendance() {
-
-  const name =
-    document
-      .getElementById('att-name')
-      .value.trim();
-
-  const age =
-    document
-      .getElementById('att-age')
-      .value.trim();
-
-  const gender =
-    document
-      .getElementById('att-gender')
-      .value.trim();
-
-  const email =
-    document
-      .getElementById('att-email')
-      .value.trim();
-
-  const code =
-    document
-      .getElementById('att-code')
-      .value.trim();
-
-  if (
-    !name ||
-    !age ||
-    !gender ||
-    !email
-  ) {
-    showToast(
-      "Harap isi nama, umur, jenis kelamin, dan email terlebih dahulu!",
-      "warning"
-    );
-    return;
-  }
+  const form = readAttendanceForm();
+  const { fullName: name, age, gender, email, code } = form;
+  if (showAttendanceMissingFields(form, true)) return;
 
   const parsedAge = Number(age);
   if (!Number.isFinite(parsedAge) || parsedAge < 1 || parsedAge > 150) {
