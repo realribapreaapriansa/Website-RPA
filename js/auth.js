@@ -1002,8 +1002,9 @@ async function handleRegister() {
         email: email,
         whatsapp: document.getElementById('reg-wa').value,
         password: document.getElementById('reg-password').value,
-        
-        // Kirim descriptor saja; foto tetap di perangkat dan tidak diunggah.
+        faceFront: tempFaceData.front,
+        faceRight: tempFaceData.right,
+        faceLeft: tempFaceData.left,
         faceDescriptor: JSON.stringify(tempFaceData.descriptor || []),
         faceDescriptors: JSON.stringify(descriptors),
         
@@ -1087,6 +1088,7 @@ async function handleLogin() {
         identifier: normalizedIdentifier,
         password,
         faceVerified: isFaceVerified,
+        loginFacePhoto: tempFaceData.front,
         loginFaceDescriptor: JSON.stringify(tempFaceData.descriptor || []),
         deviceInfo: navigator.userAgent
       }
