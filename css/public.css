@@ -561,16 +561,22 @@
 
 @media (max-width: 480px) {
     #guest-form-card { padding: 20px 16px; }
-    #btn-send-code { min-width: 82px; max-width: 82px; padding-inline: 6px; font-size: .62rem; line-height: 1.1; white-space: normal; }
-    .guest-name-row, .guest-demographic-row { gap: 6px; }
-    .guest-name-row label, .guest-demographic-row label { letter-spacing: .03em; font-size: .56rem; }
-    .guest-name-row input, .guest-demographic-row input, .guest-demographic-row select { padding-inline: 8px; font-size: .72rem; }
-    .public-stats-summary { gap: 5px; }
-    .public-stats-summary > div { min-width: 0; flex: 1; padding: 7px 6px; font-size: .58rem; }
-    .public-stats-summary strong { font-size: .78rem; }
-    .public-stats-card { padding: 15px; }
+    #btn-send-code { min-width: 78px; max-width: 92px; padding-inline: 10px; font-size: .7rem; line-height: 1.15; white-space: nowrap; }
+    .guest-demographic-row { gap: 8px; }
+    .guest-demographic-row label { letter-spacing: .04em; font-size: .625rem; }
+    .guest-demographic-row input, .guest-demographic-row select { padding-inline: 10px; font-size: .8125rem; }
+    .public-stats-summary { gap: 6px; }
+    .public-stats-summary > div { min-width: 0; flex: 1; padding: 8px 8px; font-size: .6rem; }
+    .public-stats-summary strong { font-size: .8rem; }
+    .public-stats-card { padding: 14px; border-radius: 18px; }
+    .public-stats-bar-box { padding: 12px; border-radius: 16px; }
+    .public-stats-title-box { padding: 12px 14px; border-radius: 16px; }
+    .public-stats-heading { gap: 10px; }
     .public-stats-donut-wrap { flex-direction: column; padding: 8px 0; }
     .public-stats-location-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+    .public-stats-pyramid-row { grid-template-columns: minmax(0, 1fr) 42px minmax(0, 1fr); gap: 6px; }
+    .public-stats-svg-scroll svg { min-width: 300px; }
+    .public-radar-chart { min-width: 260px; }
 }
 
 .public-content-card { min-width: 0; }
@@ -762,6 +768,11 @@
         min-height: 380px;
         border-radius: 16px;
     }
+
+    .public-chat-content .chat-layout .chat-sidebar {
+        min-width: 0;
+        width: 100%;
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -843,6 +854,15 @@
     font-weight: 700;
     line-height: 1.8;
     text-align: center;
+}
+
+@media (max-width: 639px) {
+    #main-footer {
+        padding: 32px 0 20px;
+    }
+
+    #main-footer .footer-legal-copyright { margin-top: 28px; }
+    #main-footer .footer-legal-links { gap: 10px 16px; }
 }
 
 #main-footer .footer-copyright p + p { margin-top: 2px; }

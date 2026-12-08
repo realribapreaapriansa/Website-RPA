@@ -82,14 +82,14 @@ async function switchVisitorTab(tab, isSilent = false) {
 
       container.innerHTML =
         `<div class="space-y-6 animate-fade-in">
-          <div class="bg-gradient-to-r from-blue-600 to-indigo-600 rounded-3xl p-6 md:p-8 text-white shadow-lg relative overflow-hidden">
+          <div class="bg-gradient-to-r from-blue-600 to-indigo-600 rounded-2xl sm:rounded-3xl p-5 sm:p-6 md:p-8 text-white shadow-lg relative overflow-hidden">
             <div class="absolute -top-24 -right-24 w-48 h-48 bg-white/10 rounded-full blur-2xl"></div>
-            <h2 class="text-2xl font-black mb-2 relative z-10">Halo, ${escapeHtml(name)}!</h2>
-            <p class="text-blue-100 text-sm max-w-md relative z-10">Selamat datang di Dashboard Komunitas.</p>
+            <h2 class="text-xl sm:text-2xl font-black mb-2 relative z-10">Halo, ${escapeHtml(name)}!</h2>
+            <p class="text-blue-100 text-xs sm:text-sm max-w-md relative z-10">Selamat datang di Dashboard Komunitas.</p>
           </div>
-          <div class="grid grid-cols-2 gap-4">
-            <div class="bg-white rounded-2xl p-5 border shadow-sm flex items-center gap-4"><div class="h-12 w-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-xl shrink-0"><i class="fas fa-book"></i></div><div><p class="text-xs font-bold text-slate-500 uppercase">Buku Tamu</p><h4 class="text-2xl font-black">${dataTamu.length}</h4></div></div>
-            <div class="bg-white rounded-2xl p-5 border shadow-sm flex items-center gap-4"><div class="h-12 w-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center text-xl shrink-0"><i class="fas fa-users"></i></div><div><p class="text-xs font-bold text-slate-500 uppercase">Akun Terdaftar</p><h4 class="text-2xl font-black">${dataUsers.length}</h4></div></div>
+          <div class="grid grid-cols-2 gap-3 sm:gap-4">
+            <div class="bg-white rounded-2xl p-3.5 sm:p-5 border shadow-sm flex items-center gap-2.5 sm:gap-4 min-w-0"><div class="h-10 w-10 sm:h-12 sm:w-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-lg sm:text-xl shrink-0"><i class="fas fa-book"></i></div><div class="min-w-0"><p class="text-[10px] sm:text-xs font-bold text-slate-500 uppercase truncate">Buku Tamu</p><h4 class="text-xl sm:text-2xl font-black">${dataTamu.length}</h4></div></div>
+            <div class="bg-white rounded-2xl p-3.5 sm:p-5 border shadow-sm flex items-center gap-2.5 sm:gap-4 min-w-0"><div class="h-10 w-10 sm:h-12 sm:w-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center text-lg sm:text-xl shrink-0"><i class="fas fa-users"></i></div><div class="min-w-0"><p class="text-[10px] sm:text-xs font-bold text-slate-500 uppercase truncate">Akun Terdaftar</p><h4 class="text-xl sm:text-2xl font-black">${dataUsers.length}</h4></div></div>
           </div>
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div class="bg-white rounded-2xl border shadow-sm overflow-hidden flex flex-col h-[450px]"><div class="p-4 border-b bg-slate-50 shrink-0"><h3 class="font-extrabold flex items-center gap-2"><i class="fas fa-history text-emerald-500"></i> Riwayat Tamu</h3></div><div class="overflow-y-auto flex-1">${htmlTamu}</div></div>
@@ -100,7 +100,7 @@ async function switchVisitorTab(tab, isSilent = false) {
     } else if (tab === 'profile') {
 
       container.innerHTML =
-        `<div class="bg-white p-8 rounded-3xl border shadow-sm space-y-5 animate-fade-in">
+        `<div class="bg-white p-4 sm:p-6 md:p-8 rounded-2xl sm:rounded-3xl border shadow-sm space-y-5 animate-fade-in">
           <h2 class="font-extrabold text-xl text-slate-900">
             Profil Saya
           </h2>
@@ -158,7 +158,7 @@ async function switchVisitorTab(tab, isSilent = false) {
     } else if (tab === 'edit') {
 
       container.innerHTML =
-        `<div class="bg-white p-8 rounded-3xl border shadow-sm space-y-5 animate-fade-in">
+        `<div class="bg-white p-4 sm:p-6 md:p-8 rounded-2xl sm:rounded-3xl border shadow-sm space-y-5 animate-fade-in">
 
           <h2 class="font-extrabold text-xl text-slate-900">
             Edit Profil Akun
@@ -226,7 +226,7 @@ async function switchVisitorTab(tab, isSilent = false) {
         .reverse();
 
       container.innerHTML =
-        `<div class="bg-white p-8 rounded-3xl border shadow-sm animate-fade-in">
+        `<div class="bg-white p-4 sm:p-6 md:p-8 rounded-2xl sm:rounded-3xl border shadow-sm animate-fade-in">
 
           <h2 class="font-extrabold text-xl text-slate-900 mb-5">
             Riwayat Aktivitas
@@ -294,7 +294,7 @@ async function switchVisitorTab(tab, isSilent = false) {
       ).join('');
 
       container.innerHTML =
-        '<div class="bg-white p-8 rounded-3xl border shadow-sm animate-fade-in">' +
+        '<div class="bg-white p-4 sm:p-6 md:p-8 rounded-2xl sm:rounded-3xl border shadow-sm animate-fade-in">' +
           '<h2 class="font-extrabold text-xl text-slate-900 mb-5">Riwayat Download</h2>' +
           (rows.length ? '<div class="space-y-3">' + historyCards + '</div>' : '<div class="empty-state">Belum ada download yang tercatat.</div>') +
         '</div>';
@@ -343,7 +343,7 @@ async function switchVisitorTab(tab, isSilent = false) {
       });
 
       container.innerHTML =
-        `<div class="bg-white p-8 rounded-3xl border shadow-sm animate-fade-in">
+        `<div class="bg-white p-4 sm:p-6 md:p-8 rounded-2xl sm:rounded-3xl border shadow-sm animate-fade-in">
 
           <h2 class="font-extrabold text-xl text-slate-900 mb-5">
             Bookmark Saya
@@ -414,7 +414,7 @@ async function switchVisitorTab(tab, isSilent = false) {
         );
 
       container.innerHTML =
-        `<div class="bg-white p-8 rounded-3xl border shadow-sm animate-fade-in">
+        `<div class="bg-white p-4 sm:p-6 md:p-8 rounded-2xl sm:rounded-3xl border shadow-sm animate-fade-in">
 
           <h2 class="font-extrabold text-xl text-slate-900 mb-5">
             Favorite
@@ -476,7 +476,7 @@ async function switchVisitorTab(tab, isSilent = false) {
         .reverse();
 
       container.innerHTML =
-        `<div class="bg-white p-8 rounded-3xl border shadow-sm animate-fade-in">
+        `<div class="bg-white p-4 sm:p-6 md:p-8 rounded-2xl sm:rounded-3xl border shadow-sm animate-fade-in">
 
           <h2 class="font-extrabold text-xl text-slate-900 mb-5">
             Notifikasi
@@ -584,7 +584,7 @@ async function switchVisitorTab(tab, isSilent = false) {
     } else if (tab === 'settings') {
 
       container.innerHTML =
-        `<div class="bg-white p-8 rounded-3xl border shadow-sm animate-fade-in">
+        `<div class="bg-white p-4 sm:p-6 md:p-8 rounded-2xl sm:rounded-3xl border shadow-sm animate-fade-in">
 
           <h2 class="font-extrabold text-xl text-slate-900">
             Pengaturan Akun
@@ -612,7 +612,7 @@ async function switchVisitorTab(tab, isSilent = false) {
     } else if (tab === 'security') {
 
       container.innerHTML =
-        `<div class="bg-white p-8 rounded-3xl border shadow-sm animate-fade-in">
+        `<div class="bg-white p-4 sm:p-6 md:p-8 rounded-2xl sm:rounded-3xl border shadow-sm animate-fade-in">
 
           <h2 class="font-extrabold text-xl text-slate-900">
             Keamanan Akun
@@ -651,7 +651,7 @@ async function switchVisitorTab(tab, isSilent = false) {
     } else if (tab === 'password') {
 
       container.innerHTML =
-        `<div class="bg-white p-8 rounded-3xl border shadow-sm animate-fade-in">
+        `<div class="bg-white p-4 sm:p-6 md:p-8 rounded-2xl sm:rounded-3xl border shadow-sm animate-fade-in">
 
           <h2 class="font-extrabold text-xl text-slate-900">
             Ganti Password
@@ -667,7 +667,7 @@ async function switchVisitorTab(tab, isSilent = false) {
   } catch(err) {
 
     container.innerHTML =
-      '<div class="bg-white p-8 rounded-3xl border shadow-sm text-sm text-rose-600">Gagal memuat data visitor.</div>';
+      '<div class="bg-white p-4 sm:p-6 md:p-8 rounded-2xl sm:rounded-3xl border shadow-sm text-sm text-rose-600">Gagal memuat data visitor.</div>';
   }
 } // <--- TAMBAHKAN SATU KURUNG TUTUP INI DI SINI
 

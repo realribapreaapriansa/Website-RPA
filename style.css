@@ -20,7 +20,7 @@ body {
     height: 100vh; /* Fallback browser lawas */
     height: 100dvh; 
 }
-html, body { width: 100%; min-height: 100%; }
+html, body { width: 100%; max-width: 100%; min-height: 100%; overflow-x: hidden; }
 
 #view-admin { 
     min-height: 100vh; /* Fallback */
@@ -63,9 +63,14 @@ html, body { width: 100%; min-height: 100%; }
   #view-admin { height: 100dvh !important; min-height: 100dvh; }
   #view-admin > main { min-height: 0; }
   .admin-content-scroll { min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-  .admin-bottom-nav { gap: 2px; padding-left: max(6px, env(safe-area-inset-left)); padding-right: max(6px, env(safe-area-inset-right)); }
-  .admin-bottom-nav-button { min-height: 56px; flex-direction: column; gap: 4px; padding: 6px 2px; border-radius: 11px; font-size: .57rem; line-height: 1.15; text-align: center; }
+  .admin-bottom-nav { gap: 4px; padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
+  .admin-bottom-nav-button { min-height: 54px; flex-direction: column; gap: 3px; padding: 6px 2px; border-radius: 11px; font-size: .58rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
   .admin-bottom-nav-button i { font-size: 1rem; }
+}
+
+@media (max-width: 375px) {
+  .admin-bottom-nav { gap: 2px; padding-left: max(4px, env(safe-area-inset-left)); padding-right: max(4px, env(safe-area-inset-right)); }
+  .admin-bottom-nav-button { font-size: .52rem; padding: 5px 1px; }
 }
 
 button:disabled { opacity: .65; cursor: not-allowed; transform: none !important; }
@@ -174,6 +179,14 @@ a[href]:focus-visible,
     32% { transform: scale(.94) translateY(1px); filter: brightness(.93); }
     72% { transform: scale(1.035) translateY(-1px); }
     100% { transform: scale(1); filter: brightness(1); }
+}
+
+@media (max-width: 639px) {
+    .modal { padding: 12px; }
+    .modal-container { max-height: calc(100dvh - 24px); border-radius: 18px; }
+    .modal-header { padding: 14px 16px; border-radius: 18px 18px 0 0; }
+    .modal-body { padding: 16px 16px 24px; }
+    .section-text { text-align: left; }
 }
 
 @media (prefers-reduced-motion: reduce) {
